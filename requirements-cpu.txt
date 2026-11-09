@@ -1,0 +1,4 @@
+# SteelSight-AI — phần CHỈ-CPU (setup cài khi máy KHÔNG có GPU NVIDIA).
+# onnxruntime bản CPU để chạy model .onnx khi không có CUDA. KHÔNG cài cùng lúc
+# với onnxruntime-gpu (xung đột cùng namespace) — setup tự chọn 1 trong 2 theo GPU.
+onnxruntime>=1.20,<1.23

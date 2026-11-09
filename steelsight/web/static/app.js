@@ -1,0 +1,840 @@
+/* SteelSight AI v3 — dashboard logic (vanilla JS, không build step) */
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const TYPE_LABEL = { missing_helmet: "Thiếu mũ", missing_vest: "Thiếu áo", missing_both: "Thiếu cả hai", intruder: "Người lạ" };
+
+// ---------------------------------------------------------------- auth gate
+// === BẢN DEMO: BỎ QUA cổng đăng nhập ở giao diện ===
+(function authGate() {
+  const chip = $("user-chip");
+  if (chip) chip.textContent = "👤 DEMO";
+})();
+$("logout-btn").addEventListener("click", () => { /* DEMO: vô hiệu hoá đăng xuất */ });
+
+// ---------------------------------------------------------------- state
+let snapshot = null;
+let camsBuilt = "";          // chữ ký danh sách cam đã dựng DOM
+let scanFound = [];
+
+// ---------------------------------------------------------------- tabs
+document.querySelectorAll(".tab").forEach((t) =>
+  t.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
+    ["monitor", "workers", "history", "settings"].forEach((v) => ($("view-" + v).hidden = v !== t.dataset.view));
+    if (t.dataset.view === "workers") { loadWorkers(); loadAttendance(); }
+    if (t.dataset.view === "history") loadHistory();
+    if (t.dataset.view === "settings") fillSettings();
+  })
+);
+
+// ---------------------------------------------------------------- clock
+setInterval(() => {
+  $("clock").textContent = new Date().toLocaleString("vi-VN", {
+    weekday: "long", day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+  });
+}, 1000);
+
+// ---------------------------------------------------------------- camera grid
+function buildCameras(cams) {
+  const sig = JSON.stringify(cams);
+  if (sig === camsBuilt) return;
+  camsBuilt = sig;
+  const grid = $("cam-grid");
+  grid.innerHTML = "";
+  cams.forEach((c) => {
+    const el = document.createElement("div");
+    el.className = "cam";
+    el.id = "cam-" + c.index;
+    el.innerHTML = `
+      <div class="placeholder">Đang kết nối ${c.name}...</div>
+      <img src="/stream/${c.index}" alt="${c.name}"
+           onload="this.previousElementSibling?.remove?.()">
+      <span class="tag tag-live" id="live-${c.index}">● LIVE</span>
+      <span class="tag tag-name">${c.name}</span>
+      <span class="tag tag-stat" id="stat-${c.index}">—</span>`;
+    el.addEventListener("click", () => openLightbox(c));
+    grid.appendChild(el);
+  });
+}
+
+function updateStats(stats) {
+  Object.entries(stats).forEach(([i, st]) => {
+    const cam = $("cam-" + i);
+    if (!cam) return;
+    const live = $("live-" + i), stat = $("stat-" + i);
+    if (st.online) { live.textContent = "● LIVE"; live.classList.remove("off"); }
+    else { live.textContent = "○ MẤT TÍN HIỆU"; live.classList.add("off"); }
+    const bad = st.violations > 0;
+    cam.classList.toggle("alert", bad);
+    stat.classList.toggle("bad", bad);
+    stat.textContent = `${st.persons} người · ${st.violations} vi phạm · ${st.fps} FPS`;
+  });
+}
+
+// ---------------------------------------------------------------- lightbox
+function openLightbox(cam) {
+  $("lightbox-title").textContent = cam.name;
+  $("lightbox-img").src = "/stream/" + cam.index + "?fs=1";
+  $("lightbox").hidden = false;
+}
+$("lightbox-close").addEventListener("click", () => {
+  $("lightbox").hidden = true;
+  $("lightbox-img").src = "";          // ngắt stream phụ
+});
+
+// ---------------------------------------------------------------- cảnh báo giọng nói AI
+// File mp3 cảnh báo sinh sẵn bằng neural TTS vi-VN, đóng gói trong static/audio/.
+// Fallback: Web Speech API nếu thiếu file. Nút 🔊/🔇 trên topbar tắt toàn bộ.
+const VOICE_FILES = {
+  missing_helmet: "/static/audio/alert_helmet.mp3",
+  missing_vest: "/static/audio/alert_vest.mp3",
+  missing_both: "/static/audio/alert_both.mp3",
+};
+const VOICE_TEXT = {
+  missing_helmet: "Cảnh báo! Có người không đội mũ bảo hộ!",
+  missing_vest: "Cảnh báo! Có người không mặc áo bảo hộ!",
+  missing_both: "Cảnh báo nghiêm trọng! Có người không đội mũ và không mặc áo bảo hộ!",
+};
+const VOICE_GAP_MS = 5000;            // cùng loại vi phạm: không lặp câu nói trong 5s
+let soundOn = localStorage.getItem("steelsight-sound") !== "off";
+let lastVoiceAt = {};
+let gestureToastShown = false;
+const voicePlayer = new Audio();
+voicePlayer.preload = "auto";
+
+function renderSoundBtn() {
+  const b = $("sound-toggle");
+  b.textContent = soundOn ? "🔊" : "🔇";
+  b.classList.toggle("muted", !soundOn);
+  b.title = soundOn ? "Đang bật âm thanh cảnh báo AI — bấm để tắt"
+                    : "Đã tắt âm — bấm để bật lại";
+}
+$("sound-toggle").addEventListener("click", () => {
+  soundOn = !soundOn;
+  localStorage.setItem("steelsight-sound", soundOn ? "on" : "off");
+  if (!soundOn) {
+    voicePlayer.pause();
+    window.speechSynthesis?.cancel();
+  } else {
+    // Cú click này đồng thời "mở khoá" autoplay của trình duyệt.
+    voicePlayer.src = VOICE_FILES.missing_helmet;
+    voicePlayer.play().then(() => { voicePlayer.pause(); voicePlayer.currentTime = 0; }).catch(() => {});
+    toast("Đã bật âm thanh cảnh báo AI.", "ok");
+  }
+  renderSoundBtn();
+});
+renderSoundBtn();
+
+function speakFallback(type) {
+  if (!("speechSynthesis" in window)) return;
+  const u = new SpeechSynthesisUtterance(VOICE_TEXT[type] || "Cảnh báo vi phạm an toàn!");
+  u.lang = "vi-VN";
+  speechSynthesis.speak(u);
+}
+
+function voiceAlert(v) {
+  // Loa máy chủ đã đọc câu cảnh báo có tên/số áo -> trình duyệt không đọc chồng lên.
+  if (v.spoken) return;
+  if (!soundOn || !VOICE_FILES[v.type]) return;
+  const now = Date.now();
+  if (now - (lastVoiceAt[v.type] || 0) < VOICE_GAP_MS) return;
+  // Đang nói dở: chỉ vi phạm NGHIÊM TRỌNG mới được chen ngang.
+  if (!voicePlayer.paused && !voicePlayer.ended && v.severity !== "critical") return;
+  lastVoiceAt[v.type] = now;
+  voicePlayer.src = VOICE_FILES[v.type];
+  voicePlayer.play().catch((err) => {
+    if (err && err.name === "NotAllowedError") {
+      // Trình duyệt chặn autoplay khi chưa có tương tác — nhắc 1 lần.
+      if (!gestureToastShown) {
+        gestureToastShown = true;
+        toast("Bấm vào nút 🔊 (góc phải) một lần để bật âm thanh cảnh báo.", "danger");
+      }
+    } else {
+      speakFallback(v.type);  // thiếu file mp3 -> đọc bằng giọng hệ thống
+    }
+  });
+}
+
+$("voice-test").addEventListener("click", () => {
+  if (!soundOn) { toast("Âm thanh đang tắt — bấm 🔊 trên thanh tiêu đề để bật.", "danger"); return; }
+  voicePlayer.src = VOICE_FILES.missing_helmet;
+  voicePlayer.play().catch(() => speakFallback("missing_helmet"));
+});
+
+function addViolation(v) {
+  const list = $("feed-list");
+  list.querySelector(".feed-empty")?.remove();
+  const el = document.createElement("div");
+  el.className = "vcard" + (v.severity === "critical" ? " critical" : "");
+  const who = v.worker_name ? " · " + v.worker_name
+            : v.vest_number ? " · Áo số " + v.vest_number
+            : v.person_id != null ? " · Người #" + v.person_id : "";
+  el.innerHTML = `
+    ${v.evidence ? `<img src="${v.evidence}" loading="lazy">` : `<div class="ph">⚠</div>`}
+    <div>
+      <b>${v.label}${who}</b>
+      <small>${v.time} · ${v.camera || ""} · ${Math.round(v.confidence * 100)}%</small>
+    </div>`;
+  list.prepend(el);
+  while (list.children.length > 60) list.lastChild.remove();
+  voiceAlert(v);
+}
+$("feed-clear").addEventListener("click", () => {
+  $("feed-list").innerHTML = `<div class="feed-empty">Chưa có vi phạm nào.</div>`;
+});
+
+// ---------------------------------------------------------------- KPI + snapshot
+function applySnapshot(s) {
+  snapshot = s;
+  buildCameras(s.cameras);
+
+  const k = s.kpi || {};
+  const total = Object.values(k).reduce((a, b) => a + b, 0);
+  $("kpi-total").textContent = total;
+  $("kpi-helmet").textContent = k.missing_helmet || 0;
+  $("kpi-vest").textContent = k.missing_vest || 0;
+  $("kpi-both").textContent = k.missing_both || 0;
+
+  $("backend-chip").textContent = s.model.ready ? "⚡ " + s.model.backend : "⏳ " + s.model.backend;
+  $("device-line").textContent =
+    `Thiết bị: ${s.model.backend} · model ${s.model.current} · imgsz ${s.model.imgsz}`;
+
+  const sel = $("model-select");
+  const names = s.model.available;
+  if (sel.dataset.sig !== JSON.stringify(names)) {
+    sel.dataset.sig = JSON.stringify(names);
+    sel.innerHTML = names.map((n) => `<option ${n === s.model.current ? "selected" : ""}>${n}</option>`).join("");
+  }
+  $("export-onnx").disabled = $("export-engine").disabled = s.exporting;
+  updateDisk(s.disk);
+
+  // Banner MINH BẠCH: máy con đang báo cáo về máy chủ trung tâm.
+  const rep = s.report || {};
+  const banner = $("report-banner");
+  if (rep.active) {
+    banner.hidden = false;
+    banner.innerHTML = `📡 Máy này đang báo cáo dữ liệu vi phạm về máy chủ trung tâm: ` +
+      `<b>${rep.central_url}</b> &nbsp;·&nbsp; site: <b>${rep.site_name || rep.site_id}</b>` +
+      `&nbsp;·&nbsp; đã gửi: <b>${rep.sent || 0}</b>` +
+      (rep.send_evidence ? " · kèm ảnh bằng chứng" : " · chỉ metadata") +
+      (rep.error ? ` &nbsp;·&nbsp; <span style="color:#ef4444">lỗi: ${rep.error}</span>` : "");
+  } else {
+    banner.hidden = true;
+  }
+
+  // Face ID + số áo đang gắn (= công nhân đang trong công trường có áo)
+  const f = s.face_id || {};
+  if ($("kpi-checkin")) $("kpi-checkin").textContent = (s.vest_id || {}).linked_now || 0;
+  updateFaceIdBadge(f);
+  updateErpChip(s.erp || {});
+}
+
+function erpLabel(e) {
+  if (!e.enabled) return ["ERP: tắt", ""];
+  if (!e.configured) return ["ERP: thiếu .env", "erp-bad"];
+  const ob = e.outbox || {};
+  const q = (ob.pending_db || 0) + (ob.pending_api || 0);
+  const failed = ob.failed || 0;
+  if (e.state === "online") {
+    const txt = "ERP ✓" + (q ? ` · chờ ${q}` : "") + (failed ? ` · lỗi ${failed}` : "");
+    return [txt, failed ? "erp-warn" : "erp-ok"];
+  }
+  return [`ERP: mất kết nối${q ? " · chờ " + q : ""}`, "erp-bad"];
+}
+
+function updateErpChip(e) {
+  const chip = $("erp-chip");
+  if (!chip) return;
+  const [txt, cls] = erpLabel(e);
+  chip.textContent = txt;
+  chip.className = "chip " + cls;
+  chip.title = e.error || e.api_error || "Đồng bộ với ERP Steelsight (Supabase)";
+  const st = $("erp-status");
+  if (st && !$("view-settings").hidden) {
+    const ob = e.outbox || {};
+    st.textContent = `Trạng thái: ${txt} · CSDL ${e.configured ? "✓" : "✗"} · Storage ${e.storage ? "✓" : "✗"} · ` +
+      `API ${e.api ? "✓" : "✗"} · ${e.cameras || 0} camera, ${e.vests || 0} áo trên ERP · ` +
+      `đã gửi ${ob.done || 0}` + (e.error ? ` · lỗi: ${e.error}` : "") +
+      (e.api_error ? ` · API: ${e.api_error}` : "");
+  }
+}
+
+function updateFaceIdBadge(f) {
+  const fBadge = $("faceid-status-badge");
+  const fText = $("faceid-status-text");
+  const fDetails = $("faceid-details");
+  if (!fBadge) return;
+  if (f.status === "ready") {
+    fBadge.className = "badge ok";
+    fBadge.textContent = "InsightFace Ready";
+    fText.textContent = `Sẵn sàng · ${f.device || "GPU/CPU"} · ${f.workers || 0} công nhân từ ERP`;
+  } else if (f.status === "loading") {
+    fBadge.className = "badge warning";
+    fBadge.textContent = "Đang nạp...";
+    fText.textContent = "Đang khởi tạo model InsightFace (buffalo_l)...";
+  } else if (f.status === "error") {
+    fBadge.className = "badge critical";
+    fBadge.textContent = "Lỗi model";
+    fText.textContent = f.error || "Không nạp được model InsightFace.";
+  } else {
+    fBadge.className = "badge warning";
+    fBadge.textContent = "Chưa nạp";
+    fText.textContent = "Chờ khởi động hoặc chưa có yêu cầu.";
+  }
+  if (fDetails) {
+    fDetails.textContent = `Model: ${f.model || "buffalo_l"} · ${f.workers || 0} khuôn mặt từ ERP`;
+  }
+}
+
+// ---------------------------------------------------------------- websocket
+function connectWS() {
+  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+  ws.onopen = () => { $("conn-dot").className = "dot on"; $("conn-text").textContent = "Realtime"; };
+  ws.onmessage = (m) => {
+    const data = JSON.parse(m.data);
+    if (data.snapshot) applySnapshot(data.snapshot);
+    if (data.stats) updateStats(data.stats);
+    (data.events || []).forEach((e) => {
+      if (e.kind === "violation") addViolation(e);
+      else if (e.kind === "gate") {
+        const vest = e.vest_code ? ` · áo số ${e.vest_code}` : "";
+        toast(e.direction === "in" ? `👤 ${e.employee_code} vào công trường${vest}`
+                                   : `👋 ${e.employee_code} ra khỏi công trường${vest}`, "ok");
+        if (!$("view-workers").hidden) loadAttendance();
+      }
+      else if (e.kind === "export") logExport(e);
+      else if (e.kind === "system") toast(e.message, "ok");
+      else if (e.kind === "alert") toast(e.message, "danger");
+    });
+  };
+  ws.onclose = (ev) => {
+    // 1008 = hết phiên HOẶC license bị khoá -> về "/" để middleware quyết định
+    // (hiện trang "license hết hạn" hoặc chuyển sang đăng nhập).
+    if (ev.code === 1008) { location.href = "/"; return; }
+    $("conn-dot").className = "dot off"; $("conn-text").textContent = "Mất kết nối — thử lại...";
+    setTimeout(connectWS, 2000);
+  };
+}
+connectWS();
+
+// ---------------------------------------------------------------- model switch
+$("model-apply").addEventListener("click", async () => {
+  const name = $("model-select").value;
+  toast("Đang chuyển sang " + name + "...");
+  await fetch("/api/model", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+});
+
+// ---------------------------------------------------------------- settings
+function fillSettings() {
+  if (!snapshot) return;
+  const st = snapshot.settings;
+  $("conf-slider").value = Math.round(st.confidence_threshold * 100);
+  $("conf-val").textContent = Math.round(st.confidence_threshold * 100) + "%";
+  document.querySelectorAll("#imgsz-seg button").forEach((b) =>
+    b.classList.toggle("on", +b.dataset.v === st.detect_imgsz));
+  $("sw-alarm").checked = st.alarm_sound;
+  $("sw-evidence").checked = st.save_evidence;
+  $("throttle").value = st.violation_throttle_seconds;
+  $("sw-early-warn").checked = !!st.early_warning_enabled;
+  $("early-warn-sec").value = st.early_warning_seconds ?? 1.5;
+  $("helmet-sec").value = st.helmet_missing_seconds;
+  $("vest-sec").value = st.vest_missing_seconds;
+  $("cooldown-sec").value = st.violation_cooldown_seconds;
+  // Đồng bộ ERP
+  $("sw-erp").checked = !!st.erp_sync_enabled;
+  $("burst-limit").value = st.burst_violation_limit;
+  $("burst-window").value = st.burst_window_seconds;
+  $("site-tz").value = st.site_time_zone || "";
+  $("sw-gate-ppe").checked = !!st.gate_require_ppe;
+  $("gate-ppe-wait").value = st.gate_ppe_wait_seconds ?? 5;
+  updateErpChip(snapshot.erp || {});
+  loadErpFailures();
+  $("scan-user").value ||= "admin";
+
+  // Face ID settings
+  if ($("sw-faceid")) $("sw-faceid").checked = st.face_id_enabled ?? true;
+  if ($("face-match-slider")) {
+    const matchVal = Math.round((st.face_match_threshold ?? 0.45) * 100);
+    $("face-match-slider").value = matchVal;
+    if ($("face-match-val")) $("face-match-val").textContent = matchVal + "%";
+  }
+
+  // Lưu trữ & ổ đĩa
+  $("retention-days").value = st.evidence_retention_days;
+  $("disk-min").value = st.disk_min_free_gb;
+  updateDisk(snapshot.disk);
+
+  // Telegram
+  $("sw-telegram").checked = st.telegram_enabled;
+  $("tg-chat").value = st.telegram_chat_id || "";
+  $("tg-gap").value = st.telegram_min_gap_seconds ?? 30;
+  $("tg-token").placeholder = st.telegram_token_set ? "•••••• (đã lưu — để trống nếu không đổi)" : "Bot token";
+
+  // Báo cáo hằng ngày + email
+  $("sw-daily-report").checked = st.daily_report_enabled;
+  $("report-hour").value = st.daily_report_hour;
+  $("sw-embed").checked = st.report_embed_evidence;
+  $("sw-email").checked = st.report_email_enabled;
+  $("smtp-host").value = st.smtp_host || "";
+  $("smtp-port").value = st.smtp_port || 587;
+  $("smtp-user").value = st.smtp_user || "";
+  $("smtp-pass").placeholder = st.smtp_password_set ? "•••••• (đã lưu — để trống nếu không đổi)" : "Mật khẩu ứng dụng";
+  $("email-from").value = st.report_email_from || "";
+  $("email-to").value = st.report_email_to || "";
+  $("sw-smtp-tls").checked = st.smtp_use_tls;
+
+  loadCameraList();
+  loadReports();
+}
+
+function updateDisk(d) {
+  if (!d) return;
+  const el = $("disk-status");
+  if (!el) return;
+  if (d.free_gb == null) { el.textContent = "Dung lượng: không đọc được."; return; }
+  el.textContent = `Dung lượng còn trống: ${d.free_gb} / ${d.total_gb} GB`;
+  el.style.color = d.low ? "var(--danger)" : "";
+  if (d.low) el.textContent += "  ⚠️ sắp đầy!";
+}
+$("conf-slider").addEventListener("input", (e) => $("conf-val").textContent = e.target.value + "%");
+if ($("face-match-slider")) {
+  $("face-match-slider").addEventListener("input", (e) => $("face-match-val").textContent = e.target.value + "%");
+}
+document.querySelectorAll("#imgsz-seg button").forEach((b) =>
+  b.addEventListener("click", () => {
+    document.querySelectorAll("#imgsz-seg button").forEach((x) => x.classList.toggle("on", x === b));
+  }));
+
+$("settings-save").addEventListener("click", async () => {
+  const body = {
+    confidence_threshold: +$("conf-slider").value / 100,
+    detect_imgsz: +document.querySelector("#imgsz-seg button.on").dataset.v,
+    violation_throttle_seconds: +$("throttle").value || 3,
+    early_warning_enabled: $("sw-early-warn").checked,
+    early_warning_seconds: +$("early-warn-sec").value || 1.5,
+    helmet_missing_seconds: +$("helmet-sec").value || 10,
+    vest_missing_seconds: +$("vest-sec").value || 10,
+    violation_cooldown_seconds: +$("cooldown-sec").value || 60,
+    // Đồng bộ ERP (bí mật chỉ đặt trong .env)
+    erp_sync_enabled: $("sw-erp").checked,
+    burst_violation_limit: +$("burst-limit").value || 5,
+    burst_window_seconds: +$("burst-window").value || 60,
+    site_time_zone: $("site-tz").value.trim() || "Asia/Ho_Chi_Minh",
+    gate_require_ppe: $("sw-gate-ppe").checked,
+    gate_ppe_wait_seconds: Math.min(30, Math.max(1, +$("gate-ppe-wait").value || 5)),
+    alarm_sound: $("sw-alarm").checked,
+    save_evidence: $("sw-evidence").checked,
+    // Face ID
+    face_id_enabled: $("sw-faceid") ? $("sw-faceid").checked : true,
+    face_match_threshold: $("face-match-slider") ? +$("face-match-slider").value / 100 : 0.45,
+    // lưu trữ & ổ đĩa
+    evidence_retention_days: +$("retention-days").value || 0,
+    disk_min_free_gb: +$("disk-min").value || 5,
+    // Telegram (token chỉ gửi khi nhập mới — backend bỏ qua chuỗi rỗng)
+    telegram_enabled: $("sw-telegram").checked,
+    telegram_chat_id: $("tg-chat").value.trim(),
+    telegram_min_gap_seconds: +$("tg-gap").value || 0,
+    // báo cáo hằng ngày + email
+    daily_report_enabled: $("sw-daily-report").checked,
+    daily_report_hour: Math.min(23, Math.max(0, +$("report-hour").value || 0)),
+    report_embed_evidence: $("sw-embed").checked,
+    report_email_enabled: $("sw-email").checked,
+    smtp_host: $("smtp-host").value.trim(),
+    smtp_port: +$("smtp-port").value || 587,
+    smtp_user: $("smtp-user").value.trim(),
+    smtp_use_tls: $("sw-smtp-tls").checked,
+    report_email_from: $("email-from").value.trim(),
+    report_email_to: $("email-to").value.trim(),
+  };
+  const tok = $("tg-token").value.trim(); if (tok) body.telegram_bot_token = tok;
+  const pw = $("smtp-pass").value.trim(); if (pw) body.smtp_password = pw;
+  await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  $("tg-token").value = ""; $("smtp-pass").value = "";
+  toast("Đã lưu & áp dụng cài đặt.", "ok");
+});
+
+// ---------------------------------------------------------------- Telegram / báo cáo
+$("tg-test").addEventListener("click", async () => {
+  $("tg-status").textContent = "Đang gửi thử… (nhớ Lưu cài đặt trước nếu vừa đổi token).";
+  try {
+    const r = await (await fetch("/api/notify/test", { method: "POST" })).json();
+    $("tg-status").textContent = r.ok ? "✅ Đã gửi! Kiểm tra Telegram của bạn."
+      : "❌ Lỗi: " + (r.error || "kiểm tra token / chat ID.");
+  } catch { $("tg-status").textContent = "❌ Lỗi gửi thử."; }
+});
+
+async function loadReports() {
+  let items = [];
+  try { items = (await (await fetch("/api/reports")).json()).reports || []; } catch { return; }
+  $("reports-list").innerHTML = items.length ? items.map((f) => `
+    <div class="cam-row">
+      <div><b>${f.name}</b><small class="muted">${f.size_kb} KB</small></div>
+      <a class="btn btn-ghost btn-sm" href="/api/reports/download?name=${encodeURIComponent(f.name)}">Tải về</a>
+    </div>`).join("")
+    : `<p class="muted">Chưa có báo cáo nào.</p>`;
+}
+
+$("report-run").addEventListener("click", async () => {
+  $("report-run-status").textContent = "Đang xuất báo cáo…";
+  $("report-run").disabled = true;
+  try {
+    const r = await (await fetch("/api/report/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
+    $("report-run-status").textContent = r.ok ? "✅ " + r.message : "❌ " + (r.message || "Lỗi xuất báo cáo.");
+    loadReports();
+  } catch { $("report-run-status").textContent = "❌ Lỗi xuất báo cáo."; }
+  finally { $("report-run").disabled = false; }
+});
+
+// ---------------------------------------------------------------- export
+function logExport(e) {
+  const log = $("export-log");
+  log.hidden = false;
+  log.textContent += e.message + "\n";
+  log.scrollTop = log.scrollHeight;
+  if (e.done) toast(e.message, e.ok ? "ok" : "danger");
+}
+["onnx", "engine"].forEach((fmt) =>
+  $("export-" + fmt).addEventListener("click", async () => {
+    $("export-log").hidden = false;
+    $("export-log").textContent = "";
+    const r = await fetch("/api/export", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ format: fmt }) });
+    const j = await r.json();
+    if (j.busy) toast("Đang có tiến trình xuất khác chạy.", "danger");
+  }));
+
+// ---------------------------------------------------------------- IP scan
+$("scan-run").addEventListener("click", async () => {
+  $("scan-status").textContent = "Đang quét mạng... (5–15 giây)";
+  $("scan-run").disabled = true;
+  $("scan-results").innerHTML = "";
+  $("scan-add").hidden = true;
+  try {
+    const r = await fetch("/api/scan", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user: $("scan-user").value, password: $("scan-pass").value,
+        port: +$("scan-port").value || 554, path: $("scan-path").value,
+      }),
+    });
+    scanFound = (await r.json()).cameras || [];
+    $("scan-status").textContent = `Tìm thấy ${scanFound.length} camera.`;
+    $("scan-results").innerHTML = scanFound.map((c, i) => `
+      <label class="scan-item"><input type="checkbox" data-i="${i}" checked>
+        <div><b>${c.name}</b> (${c.ip || "?"})<small class="muted">${c.source}</small></div>
+      </label>`).join("");
+    $("scan-add").hidden = scanFound.length === 0;
+  } finally {
+    $("scan-run").disabled = false;
+  }
+});
+$("scan-add").addEventListener("click", async () => {
+  const add = [...document.querySelectorAll("#scan-results input:checked")]
+    .map((cb) => scanFound[+cb.dataset.i]);
+  if (!add.length) return;
+  await fetch("/api/cameras", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ add }) });
+  toast(`Đã thêm ${add.length} camera — engine khởi động lại.`, "ok");
+  camsBuilt = "";   // ép dựng lại lưới
+  loadCameraList();
+});
+
+// ---------------------------------------------------------------- quản lý camera
+let camKind = "ip";
+document.querySelectorAll("#cam-kind button").forEach((b) =>
+  b.addEventListener("click", () => {
+    camKind = b.dataset.v;
+    document.querySelectorAll("#cam-kind button").forEach((x) => x.classList.toggle("on", x === b));
+    document.querySelectorAll(".cam-fields").forEach((f) => (f.hidden = f.dataset.kind !== camKind));
+    $("cam-add-status").textContent = "";
+  }));
+
+function camSpecFromForm() {
+  const name = $("cam-name").value.trim();
+  if (camKind === "webcam") return { kind: "webcam", name, index: +$("cam-index").value || 0 };
+  if (camKind === "url") return { kind: "url", name, url: $("cam-url").value.trim() };
+  return {
+    kind: "ip", name,
+    ip: $("cam-ip").value.trim(), user: $("cam-user").value.trim(),
+    password: $("cam-pass").value, port: +$("cam-port").value || 554,
+    path: $("cam-path").value.trim(),
+  };
+}
+
+let camList = [];
+function esc(v) {
+  return String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+}
+
+async function loadCameraList() {
+  let cams = [];
+  try { cams = (await (await fetch("/api/cameras")).json()).cameras || []; } catch { return; }
+  camList = cams;
+  $("cam-list").innerHTML = cams.length ? cams.map((c, i) => {
+    const key = esc(c.id || c.source);
+    const gate = c.role === "gate";
+    const lineTxt = gate ? (c.gate_line ? "✓ đã vẽ vạch" : "⚠ chưa vẽ vạch") : "";
+    const known = c.code ? (c.erp_known ? "✓ có trên ERP" : "⚠ chưa thấy trên ERP") : "⚠ thiếu mã";
+    return `
+    <div class="cam-row" style="flex-wrap:wrap">
+      <div style="flex:1;min-width:220px"><b>${esc(c.name || "Camera")}</b><small class="muted">${esc(c.source)}</small>
+        <div class="cam-erp">
+          <select class="select sm" data-role="${key}">
+            <option value="zone" ${gate ? "" : "selected"}>Khu vực</option>
+            <option value="gate" ${gate ? "selected" : ""}>Cổng</option>
+          </select>
+          <input data-code="${key}" value="${esc(c.code || "")}" placeholder="Mã ERP, vd CAM-B2">
+          <button class="btn btn-ghost btn-sm" data-save="${key}">Lưu</button>
+          ${gate ? `<button class="btn btn-primary btn-sm" data-line="${i}">Vạch cổng</button>` : ""}
+          <small class="muted">${known}${lineTxt ? " · " + lineTxt : ""}</small>
+        </div>
+      </div>
+      <button class="btn btn-danger btn-sm" data-key="${key}">Xoá</button>
+    </div>`;
+  }).join("")
+    : `<p class="muted">Chưa có camera nào. Thêm bên dưới.</p>`;
+  $("cam-list").querySelectorAll("button[data-save]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const key = b.dataset.save;
+      const role = $("cam-list").querySelector(`select[data-role="${CSS.escape(key)}"]`).value;
+      const code = $("cam-list").querySelector(`input[data-code="${CSS.escape(key)}"]`).value.trim();
+      const r = await (await fetch("/api/cameras/config", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: key, role, code }) })).json();
+      toast(r.ok ? "Đã lưu camera — engine khởi động lại." : (r.error || "Lỗi lưu camera."), r.ok ? "ok" : "danger");
+      camsBuilt = "";
+      loadCameraList();
+    }));
+  $("cam-list").querySelectorAll("button[data-line]").forEach((b) =>
+    b.addEventListener("click", () => openGateModal(camList[+b.dataset.line], +b.dataset.line)));
+  $("cam-list").querySelectorAll("button[data-key]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      await fetch("/api/cameras", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ remove: b.dataset.key }) });
+      toast("Đã xoá camera — engine khởi động lại.", "ok");
+      camsBuilt = "";
+      loadCameraList();
+    }));
+}
+
+$("cam-test").addEventListener("click", async () => {
+  const spec = camSpecFromForm();
+  $("cam-add-status").textContent = "Đang kiểm tra kết nối… (vài giây)";
+  $("cam-test").disabled = true;
+  try {
+    const r = await (await fetch("/api/cameras/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(spec) })).json();
+    $("cam-add-status").textContent = r.ok ? "✅ Kết nối được!" : "❌ Không kết nối được — kiểm tra IP/tài khoản/đường dẫn.";
+  } catch { $("cam-add-status").textContent = "❌ Lỗi kiểm tra."; }
+  finally { $("cam-test").disabled = false; }
+});
+
+$("cam-add").addEventListener("click", async () => {
+  const spec = camSpecFromForm();
+  const r = await (await fetch("/api/cameras", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ add: [spec] }) })).json();
+  if (r.ok) {
+    toast("Đã thêm camera — engine khởi động lại.", "ok");
+    ["cam-name", "cam-ip", "cam-pass", "cam-url"].forEach((id) => ($(id).value = ""));
+    $("cam-add-status").textContent = "";
+    camsBuilt = "";
+    loadCameraList();
+  }
+});
+
+// ---------------------------------------------------------------- history
+async function loadHistory() {
+  const r = await fetch("/api/violations?limit=200");
+  const rows = (await r.json()).violations;
+  $("history-list").innerHTML = rows.length ? rows.map((v) => `
+    <div class="hcard">
+      ${v.evidence ? `<img src="${v.evidence}" loading="lazy">` : `<div class="ph" style="width:58px">⚠</div>`}
+      <span class="badge ${v.severity}">${v.severity === "critical" ? "NGHIÊM TRỌNG" : "Cảnh báo"}</span>
+      <div style="flex:1">
+        <b>${TYPE_LABEL[v.type] || v.type} · ${esc(v.location || "")}</b>
+        <small class="muted" style="display:block">
+          ${String(v.ts).replace("T", " ").slice(0, 19)} ·
+          ${v.worker_name ? "👤 " + esc(v.worker_name) : v.vest_number ? "Áo số " + esc(v.vest_number) : "Người #" + v.person_id}
+          · ${Math.round((v.confidence || 0) * 100)}%
+        </small>
+      </div>
+    </div>`).join("")
+    : `<p class="muted">Chưa có vi phạm nào được ghi.</p>`;
+}
+$("history-refresh").addEventListener("click", loadHistory);
+$("history-clear").addEventListener("click", async () => {
+  if (!confirm("Xoá TOÀN BỘ lịch sử vi phạm trên máy này? (Không xoá dữ liệu đã gửi lên ERP.)")) return;
+  await fetch("/api/violations", { method: "DELETE" });
+  loadHistory();
+});
+
+// ---------------------------------------------------------------- toast
+function toast(msg, kind = "") {
+  const el = document.createElement("div");
+  el.className = "toast " + kind;
+  el.textContent = msg;
+  $("toasts").appendChild(el);
+  setTimeout(() => el.remove(), 4500);
+}
+
+// ---------------------------------------------------------------- CÔNG NHÂN & CỔNG
+async function loadWorkers() {
+  try {
+    const res = await (await fetch("/api/workers")).json();
+    const list = res.workers || [];
+    $("workers-count").textContent = list.length;
+    const el = $("worker-list");
+    if (!list.length) {
+      el.innerHTML = `<p class="muted" style="padding:16px 0;text-align:center">Chưa có khuôn mặt nào từ ERP.<br>
+        Đăng ký ảnh khuôn mặt cho công nhân trên ERP, rồi bật đồng bộ ERP.</p>`;
+      return;
+    }
+    el.innerHTML = list.map((w) => `
+      <div class="wcard">
+        <div class="wcard-avatar" style="display:grid;place-items:center;font-size:20px">👤</div>
+        <div class="wcard-info">
+          <div class="wcard-name">${esc(w.name)}</div>
+          <div class="wcard-id">ERP #${w.user_id}</div>
+          <div class="wcard-sub">${w.vest_code ? "Đang mặc áo số " + esc(w.vest_code) : "Chưa gắn áo"}</div>
+        </div>
+      </div>`).join("");
+  } catch (err) {
+    console.error("Lỗi nạp danh sách công nhân:", err);
+  }
+}
+
+function localDay() {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
+async function loadAttendance(day) {
+  const picker = $("att-date-picker");
+  if (picker && !picker.value) picker.value = localDay();
+  const targetDay = day || (picker ? picker.value : "");
+  try {
+    const res = await (await fetch(`/api/attendance?day=${encodeURIComponent(targetDay)}`)).json();
+    const list = (res.events || []).slice().reverse();
+    $("att-count").textContent = list.length;
+    const tbody = $("att-tbody");
+    if (!list.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="muted" style="text-align:center;padding:24px">Không có lượt qua cổng nào ngày ${targetDay}.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = list.map((r) => {
+      const timeStr = String(r.ts || "").slice(11, 19);
+      const snap = r.snapshot_url
+        ? `<img src="${r.snapshot_url}" class="att-snap" onclick="openImgViewer('${r.snapshot_url}', '${esc(r.employee_code)} - ${timeStr}')">`
+        : `<div class="att-snap" style="display:grid;place-items:center;font-size:16px">👤</div>`;
+      const dir = r.direction === "in" ? `<span class="dir-in">VÀO</span>` : `<span class="dir-out">RA</span>`;
+      return `<tr>
+          <td>${snap}</td>
+          <td><b>${esc(r.employee_code || r.user_id)}</b><br><small class="muted">ERP #${r.user_id}</small></td>
+          <td><b>${timeStr}</b></td>
+          <td>${dir}</td>
+          <td>${esc(r.vest_code || "—")}</td>
+          <td>${esc(r.camera || "—")}</td>
+          <td><small class="muted">${esc(r.note || "")}</small></td>
+        </tr>`;
+    }).join("");
+  } catch (err) {
+    console.error("Lỗi nạp nhật ký cổng:", err);
+  }
+}
+
+window.openImgViewer = function(url, title) {
+  $("lightbox-title").textContent = title || "Ảnh chụp";
+  $("lightbox-img").src = url;
+  $("lightbox").hidden = false;
+};
+
+$("att-date-picker").addEventListener("change", (e) => loadAttendance(e.target.value));
+$("workers-refresh").addEventListener("click", () => {
+  loadWorkers();
+  loadAttendance();
+  toast("Đã làm mới dữ liệu.", "ok");
+});
+
+// ---------------------------------------------------------------- ĐỒNG BỘ ERP
+async function loadErpFailures() {
+  try {
+    const r = await (await fetch("/api/erp/status")).json();
+    const f = r.failures || [];
+    $("erp-failures").innerHTML = f.length ? `<small class="muted">Sự kiện bị ERP từ chối gần đây:</small>` +
+      f.map((x) => `<div class="cam-row"><div><b>${esc(x.kind)}</b>
+        <small class="muted">${esc(String(x.created_at || "").replace("T", " ").slice(0, 19))} · ${esc(x.error)}</small></div></div>`).join("")
+      : "";
+  } catch { /* bỏ qua */ }
+}
+$("erp-refresh").addEventListener("click", async () => {
+  await fetch("/api/erp/refresh", { method: "POST" });
+  $("erp-action-status").textContent = "Đang nạp lại camera, áo, khuôn mặt từ ERP…";
+  setTimeout(() => { loadCameraList(); $("erp-action-status").textContent = ""; }, 3000);
+});
+$("erp-retry").addEventListener("click", async () => {
+  const r = await (await fetch("/api/erp/retry", { method: "POST" })).json();
+  $("erp-action-status").textContent = `Đã đưa ${r.requeued || 0} sự kiện vào hàng đợi gửi lại.`;
+  loadErpFailures();
+});
+
+// ---------------------------------------------------------------- VẠCH CỔNG
+// 3 lần bấm: điểm A, điểm B của vạch, rồi 1 điểm phía TRONG công trường (toạ độ 0..1).
+let gateCam = null, gatePts = [];
+const GATE_HINTS = ["Bấm điểm ĐẦU của vạch cổng.", "Bấm điểm CUỐI của vạch cổng.",
+                    "Bấm 1 điểm ở phía TRONG công trường.", "Xong — bấm “Lưu vạch”."];
+
+function openGateModal(cam, index) {
+  gateCam = cam;
+  gatePts = cam.gate_line ? [cam.gate_line.a, cam.gate_line.b, cam.gate_line.inside] : [];
+  $("gate-cam-name").textContent = cam.name || "";
+  $("gate-status").textContent = "Đang lấy hình từ camera…";
+  const img = $("gate-img");
+  img.onload = () => { $("gate-status").textContent = ""; drawGate(); };
+  img.onerror = () => { $("gate-status").textContent = "❌ Chưa có hình từ camera này (engine đang chạy?)."; };
+  img.src = `/api/cameras/${index}/frame?t=${Date.now()}`;
+  $("gate-modal").hidden = false;
+  drawGate();
+}
+
+function drawGate() {
+  const cv = $("gate-canvas"), img = $("gate-img");
+  const w = img.clientWidth || 1, h = img.clientHeight || 1;
+  cv.width = w; cv.height = h;
+  const g = cv.getContext("2d");
+  g.clearRect(0, 0, w, h);
+  const P = gatePts.map(([x, y]) => [x * w, y * h]);
+  if (P.length >= 2) {
+    g.strokeStyle = "#facc15"; g.lineWidth = 4;
+    g.beginPath(); g.moveTo(...P[0]); g.lineTo(...P[1]); g.stroke();
+  }
+  P.forEach(([x, y], k) => {
+    g.fillStyle = k === 2 ? "#22c55e" : "#facc15";
+    g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.fill();
+    g.fillStyle = "#000"; g.font = "bold 11px sans-serif";
+    g.fillText(k === 2 ? "TRONG" : (k ? "B" : "A"), x + 10, y - 8);
+  });
+  $("gate-hint").textContent = GATE_HINTS[Math.min(gatePts.length, 3)];
+  $("gate-save").disabled = gatePts.length !== 3;
+}
+
+$("gate-canvas").addEventListener("click", (e) => {
+  if (gatePts.length >= 3) return;
+  const r = e.target.getBoundingClientRect();
+  gatePts.push([+((e.clientX - r.left) / r.width).toFixed(4), +((e.clientY - r.top) / r.height).toFixed(4)]);
+  drawGate();
+});
+$("gate-reset").addEventListener("click", () => { gatePts = []; drawGate(); });
+$("gate-close").addEventListener("click", () => { $("gate-modal").hidden = true; });
+window.addEventListener("resize", () => { if (!$("gate-modal").hidden) drawGate(); });
+
+async function saveGateLine(line) {
+  const r = await (await fetch("/api/cameras/config", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: gateCam.id || gateCam.source, gate_line: line }) })).json();
+  if (r.ok) {
+    toast(line ? "Đã lưu vạch cổng — engine khởi động lại." : "Đã xoá vạch cổng.", "ok");
+    $("gate-modal").hidden = true;
+    camsBuilt = "";
+    loadCameraList();
+  } else {
+    $("gate-status").textContent = "❌ " + (r.error || "Không lưu được.");
+  }
+}
+$("gate-save").addEventListener("click", () =>
+  saveGateLine({ a: gatePts[0], b: gatePts[1], inside: gatePts[2] }));
+$("gate-clear").addEventListener("click", () => saveGateLine(null));

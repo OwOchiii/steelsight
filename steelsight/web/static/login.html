@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đăng nhập — SteelSight AI</title>
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  body { display: grid; place-items: center; min-height: 100vh; }
+  .auth-card {
+    width: 400px; max-width: 92vw; background: var(--card); border: 1px solid var(--border);
+    border-radius: 18px; padding: 30px 28px; box-shadow: var(--shadow);
+  }
+  .auth-logo { display: grid; place-items: center; gap: 10px; margin-bottom: 18px; }
+  .auth-logo .badge { width: 64px; height: 64px; background: #fff; border-radius: 16px;
+    display: grid; place-items: center; box-shadow: 0 2px 10px rgba(0,0,0,.3); }
+  .auth-logo .badge img { width: 52px; height: 52px; object-fit: contain; }
+  .auth-logo h1 { font-size: 20px; }
+  .auth-card label { display: block; font-size: 12px; color: var(--dim); margin: 12px 0 5px; }
+  .auth-card input {
+    width: 100%; background: var(--bg-soft); border: 1px solid var(--border); color: var(--text);
+    border-radius: 10px; padding: 11px 12px; font-size: 14px; font-family: inherit;
+  }
+  .auth-card input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  .auth-btn { width: 100%; margin-top: 20px; padding: 12px; font-size: 14px; }
+  .auth-msg { margin-top: 12px; font-size: 13px; min-height: 18px; }
+  .auth-msg.err { color: var(--danger); }
+  .auth-hint { margin-top: 14px; font-size: 11px; color: var(--dim); text-align: center; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="auth-card">
+  <div class="auth-logo">
+    <span class="badge"><img src="/static/logo-mark.png" alt="SteelSight AI"></span>
+    <h1>SteelSight AI</h1>
+    <p class="muted" id="subtitle">Đăng nhập để tiếp tục</p>
+  </div>
+
+  <!-- ĐĂNG NHẬP -->
+  <form id="form-login" autocomplete="off" hidden>
+    <label>Tên đăng nhập</label>
+    <input id="username" autocomplete="username" required>
+    <label>Mật khẩu</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button class="btn btn-primary auth-btn" id="submit" type="submit">Đăng nhập</button>
+  </form>
+
+  <!-- KÍCH HOẠT OFFLINE (license ký số — không cần internet) -->
+  <form id="form-activate-offline" autocomplete="off" hidden>
+    <label>Mã máy của bạn <small class="muted">(gửi mã này cho nhà cung cấp để xin license)</small></label>
+    <div style="display:flex;gap:6px">
+      <input id="machine-id" readonly style="font-family:Consolas,monospace;font-size:12px">
+      <button class="btn btn-ghost" id="copy-mid" type="button" title="Sao chép">📋</button>
+    </div>
+    <label>License (dán chuỗi nhà cung cấp cấp)</label>
+    <textarea id="off-key" required rows="4"
+      style="width:100%;background:var(--bg-soft);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:11px 12px;font-size:12px;font-family:Consolas,monospace;resize:vertical"></textarea>
+    <label>Tên đăng nhập</label>
+    <input id="off-user" required>
+    <label>Mật khẩu</label>
+    <input id="off-pass" type="password" required>
+    <button class="btn btn-ok auth-btn" id="off-submit" type="submit">Kích hoạt &amp; đăng nhập</button>
+  </form>
+
+  <!-- KÍCH HOẠT LẦN ĐẦU (online — tài khoản do nhà cung cấp cấp) -->
+  <form id="form-activate" autocomplete="off" hidden>
+    <label>Tên đăng nhập</label>
+    <input id="act-user" required>
+    <label>Mật khẩu</label>
+    <input id="act-pass" type="password" required>
+    <label>License key</label>
+    <input id="act-key" required>
+    <button class="btn btn-ok auth-btn" id="act-submit" type="submit">Kích hoạt &amp; đăng nhập</button>
+  </form>
+
+  <div class="auth-msg" id="msg"></div>
+  <div class="auth-hint" id="hint"></div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+(async function init() {
+  let s = {};
+  try { s = await (await fetch("/api/auth-status")).json(); } catch {}
+  // Đã đăng nhập VÀ license còn hiệu lực -> vào app.
+  if (s.user && !s.license_blocked) { location.href = "/"; return; }
+  if ((s.license_mode === "offline" || s.license_mode === "keygen") && (s.needs_setup || s.license_blocked)) {
+    // Công trường KHÔNG cần internet: kích hoạt bằng license ký số, xác minh ngay trên máy.
+    $("subtitle").textContent = s.license_blocked ? "Gia hạn / Kích hoạt lại" : "Kích hoạt phần mềm (offline)";
+    $("form-activate-offline").hidden = false;
+    $("machine-id").value = s.machine_id || "—";
+    $("hint").textContent = (s.license_message || "Gửi MÃ MÁY cho nhà cung cấp, nhận license rồi dán vào đây.")
+      + " Không cần kết nối internet.";
+  } else if (s.needs_setup || s.license_blocked) {
+    // Máy mới HOẶC license hết hạn/tạm ngưng -> KÍCH HOẠT (LẠI) bằng license key nhà cung cấp cấp.
+    $("subtitle").textContent = s.license_blocked ? "Gia hạn / Kích hoạt lại" : "Kích hoạt phần mềm";
+    $("form-activate").hidden = false;
+    $("hint").textContent = s.license_blocked
+      ? "License đã hết hạn hoặc bị tạm ngưng. Nhập License key MỚI do nhà cung cấp cấp để kích hoạt lại."
+      : "Nhập Tên đăng nhập, Mật khẩu và License key do nhà cung cấp gửi.";
+  } else {
+    $("subtitle").textContent = "Đăng nhập để tiếp tục";
+    $("form-login").hidden = false;
+    $("hint").textContent = "Mật khẩu được bảo vệ bằng băm PBKDF2 + khoá chống dò mật khẩu.";
+  }
+})();
+
+$("form-login").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("submit").disabled = true;
+  try {
+    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: $("username").value.trim(), password: $("password").value }) });
+    const j = await r.json();
+    if (j.ok) location.href = "/"; else err(j.error || "Đăng nhập thất bại.");
+  } catch { err("Lỗi kết nối máy chủ."); } finally { $("submit").disabled = false; }
+});
+
+$("form-activate").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("act-submit").disabled = true; err("Đang kích hoạt...");
+  try {
+    const r = await fetch("/api/activate", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: $("act-user").value.trim(), password: $("act-pass").value,
+        license_key: $("act-key").value.trim() }) });
+    const j = await r.json();
+    if (j.ok) location.href = "/"; else err(j.error || "Kích hoạt thất bại.");
+  } catch { err("Lỗi kết nối."); } finally { $("act-submit").disabled = false; }
+});
+
+$("copy-mid").addEventListener("click", () => {
+  const v = $("machine-id").value;
+  navigator.clipboard?.writeText(v).then(() => err("Đã sao chép mã máy."), () => {});
+  $("machine-id").select();
+});
+
+$("form-activate-offline").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("off-submit").disabled = true; err("Đang kích hoạt offline...");
+  try {
+    const r = await fetch("/api/activate-offline", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ license: $("off-key").value.trim(),
+        username: $("off-user").value.trim(), password: $("off-pass").value }) });
+    const j = await r.json();
+    if (j.ok) location.href = "/"; else err(j.error || "Kích hoạt thất bại.");
+  } catch { err("Lỗi kích hoạt."); } finally { $("off-submit").disabled = false; }
+});
+
+function err(t) { const m = $("msg"); m.textContent = t; m.className = "auth-msg" + (t.includes("Đang") || t.includes("sao chép") ? "" : " err"); }
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+# SteelSight-AI v3 — phần GPU NVIDIA (setup.ps1 chỉ cài khi máy có nvidia-smi).
+# QUAN TRỌNG: cài torch CUDA (cu12x) TRƯỚC file này (setup.ps1 làm đúng thứ tự).
+onnxruntime-gpu>=1.20,<1.23  # chạy .onnx trên GPU (CUDAExecutionProvider).
+                       # <1.23 vì bản >=1.23/1.27 build cho CUDA 13 (libcudart.so.13)
+                       # -> KHÔNG khớp torch cu12x, lỗi import. 1.22 hợp CUDA 12.
+tensorrt>=10.8,<11     # build/chạy .engine. TRT 11 strongly-typed bắt thêm nvidia-modelopt
+                       # cho FP16 dynamic -> dùng 10.x. >=10.8 để hỗ trợ GPU Blackwell (RTX 50xx).

@@ -1,0 +1,35 @@
+# SteelSight-AI v3 — thư viện CƠ BẢN (không gồm torch/GPU — setup.ps1 cài riêng).
+# LƯU Ý THỨ TỰ: phải cài torch CUDA TRƯỚC file này, nếu không ultralytics sẽ tự
+# kéo torch bản CPU từ PyPI -> chạy chậm. setup.ps1 đã làm đúng thứ tự.
+opencv-python>=4.8.0
+ultralytics>=8.4.0
+numpy>=1.24.0
+lap>=0.5.12            # assignment helper (ultralytics)
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pywebview>=5.0         # cửa sổ desktop native (WebView2). Thiếu/không cài được -> app
+                       # tự MỞ TRÌNH DUYỆT (xem desktop.py) nên không bắt buộc Visual C++.
+onnx>=1.20.0           # đọc metadata + export ONNX
+onnxslim>=0.1.50       # simplify khi export
+openpyxl>=3.1          # xuất báo cáo Excel hằng ngày (nhúng ảnh bằng chứng)
+cryptography>=42.0     # xác minh license offline (chữ ký Ed25519) — không cần internet
+edge-tts>=7.3.1        # giọng nói cảnh báo tiếng Việt (bản cũ hơn bị Microsoft trả 403)
+python-multipart>=0.0.9 # upload ảnh đăng ký nhân viên
+insightface>=0.7.3     # nhận diện khuôn mặt + chấm công (SCRFD + ArcFace)
+# --- Số áo phản quang (EasyOCR) ---
+# CÀI easyocr BẰNG: pip install --no-deps easyocr   (tránh kéo opencv-python-headless + torch CPU
+# đè lên bản CUDA). Các phụ thuộc còn lại liệt kê ở dưới.
+python-bidi
+Shapely
+pyclipper
+ninja
+scikit-image
+scipy
+PyYAML
+# --- CSDL cục bộ (SQLite qua SQLAlchemy) + đồng bộ ERP Supabase (PostgreSQL qua psycopg) ---
+SQLAlchemy>=2.0
+psycopg[binary]>=3.2
+# --- Kiểm thử (không cần GPU): python -m pytest ---
+pytest>=8
+# --- Giọng nói dự phòng khi edge-tts không có mạng (Windows SAPI) ---
+pyttsx3>=2.90
