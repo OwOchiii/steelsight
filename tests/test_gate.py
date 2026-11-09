@@ -1,7 +1,7 @@
 import pytest
 
-from steelsight.gate import GateLine, GateMonitor, foot_point
-from steelsight.identity import LinkBook
+from steelsight.gate.monitor import GateLine, GateMonitor, foot_point
+from steelsight.people.identity import LinkBook
 
 SIZE = (1000, 1000)
 
@@ -167,8 +167,8 @@ def test_require_ppe_times_out_and_still_checks_in_with_a_note(gate, cfg):
 
 
 def test_helmet_in_hand_does_not_count_as_worn(cfg):
-    from steelsight.domain import Detection
-    from steelsight.rules import associate_ppe
+    from steelsight.core.domain import Detection
+    from steelsight.safety.rules import associate_ppe
     cfg(HELMET_HEAD_ZONE=0.35)
     person = ((100, 100, 300, 700), 1)                       # head at the top, 600 px tall
     on_head = Detection(0, "Helmet", 0.9, (170, 100, 230, 150))

@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from steelsight.erp_mapping import (BurstCounter, aware, box_pct, confidence_pct, erp_types,
+from steelsight.erp.mapping import (BurstCounter, aware, box_pct, confidence_pct, erp_types,
                                     row_event_id, vest_key, violation_rows)
 
 

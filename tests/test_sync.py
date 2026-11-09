@@ -2,9 +2,9 @@
 import psycopg
 import pytest
 
-from steelsight import sync
-from steelsight.outbox import Outbox
-from steelsight.sync import ErpReference, ErpSync, PermanentError
+from steelsight.erp import sync
+from steelsight.erp.outbox import Outbox
+from steelsight.erp.sync import ErpReference, ErpSync, PermanentError
 
 
 class FakeCursor:

@@ -1,6 +1,6 @@
 import time
 
-from steelsight.outbox import Outbox, SyncGate
+from steelsight.erp.outbox import Outbox, SyncGate
 
 
 def test_events_come_out_in_order_per_lane(engine):

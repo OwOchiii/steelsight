@@ -121,7 +121,7 @@ if ($cudaOk -eq "1") {
 Step 6 "Build TensorRT engine cho GPU nay"
 if ($cudaOk -eq "1" -and -not $SkipEngine) {
     Write-Host "Build .engine tu model .pt (3-5 phut, chi lam 1 lan)..."
-    & $VPY (Join-Path $ROOT "build_engine.py")
+    & $VPY (Join-Path $ROOT "scripts\build_engine.py")
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[CANH BAO] Build engine loi - app van chay tot bang .pt/.onnx (GPU)." -ForegroundColor Yellow
         Write-Host "Co the build lai sau: vao Dashboard -> Cai dat -> Build TensorRT." -ForegroundColor Yellow

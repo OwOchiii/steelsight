@@ -18,14 +18,15 @@ from typing import Dict, List, Optional, Tuple
 
 import cv2
 
-from steelsight import config, render
-from steelsight.alarm import alert as sound_alert
-from steelsight.capture import CaptureWorker
-from steelsight.detector import Detector
-from steelsight.domain import Severity, Violation
-from steelsight.rules import CameraViolationState, associate_ppe, associate_violations
-from steelsight.safety import CooldownBook, SafetyMonitor
-from steelsight.tracker import SimpleTracker
+from steelsight.core import config
+from steelsight.vision import render
+from steelsight.safety.alarm import alert as sound_alert
+from steelsight.vision.capture import CaptureWorker
+from steelsight.vision.detector import Detector
+from steelsight.core.domain import Severity, Violation
+from steelsight.safety.rules import CameraViolationState, associate_ppe, associate_violations
+from steelsight.safety.monitor import CooldownBook, SafetyMonitor
+from steelsight.vision.tracker import SimpleTracker
 
 
 class EventBus:

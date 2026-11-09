@@ -1,8 +1,8 @@
 """SafetyMonitor: quick spoken reminder first, named violation (stored) only after the long timer."""
 import pytest
 
-from steelsight.domain import ViolationType
-from steelsight.safety import CooldownBook, SafetyMonitor, reminder_text, speech_text
+from steelsight.core.domain import ViolationType
+from steelsight.safety.monitor import CooldownBook, SafetyMonitor, reminder_text, speech_text
 
 PERSON = (100, 100, 300, 700)
 

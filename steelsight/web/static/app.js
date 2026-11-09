@@ -306,6 +306,10 @@ function connectWS() {
       }
       else if (e.kind === "export") logExport(e);
       else if (e.kind === "system") toast(e.message, "ok");
+      else if (e.kind === "alert" && e.category === "burst") {
+        $("burst-message").textContent = e.message;
+        $("burst-modal").hidden = false;
+      }
       else if (e.kind === "alert") toast(e.message, "danger");
     });
   };
@@ -420,7 +424,7 @@ $("settings-save").addEventListener("click", async () => {
     // Đồng bộ ERP (bí mật chỉ đặt trong .env)
     erp_sync_enabled: $("sw-erp").checked,
     burst_violation_limit: +$("burst-limit").value || 5,
-    burst_window_seconds: +$("burst-window").value || 60,
+    burst_window_seconds: +$("burst-window").value || 600,
     site_time_zone: $("site-tz").value.trim() || "Asia/Ho_Chi_Minh",
     gate_require_ppe: $("sw-gate-ppe").checked,
     gate_ppe_wait_seconds: Math.min(30, Math.max(1, +$("gate-ppe-wait").value || 5)),
@@ -821,6 +825,7 @@ $("gate-canvas").addEventListener("click", (e) => {
 });
 $("gate-reset").addEventListener("click", () => { gatePts = []; drawGate(); });
 $("gate-close").addEventListener("click", () => { $("gate-modal").hidden = true; });
+$("burst-close").addEventListener("click", () => { $("burst-modal").hidden = true; });
 window.addEventListener("resize", () => { if (!$("gate-modal").hidden) drawGate(); });
 
 async function saveGateLine(line) {

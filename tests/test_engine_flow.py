@@ -1,13 +1,13 @@
 """Engine._process wiring: face only on the gate camera, gate events, violations sent to the ERP."""
 import numpy as np
 
-from steelsight.domain import Detection, ViolationType
+from steelsight.core.domain import Detection, ViolationType
 from steelsight.engine import Engine, EventBus
-from steelsight.gate import GateLine, GateMonitor
-from steelsight.identity import LinkBook
-from steelsight.safety import CooldownBook, SafetyMonitor
-from steelsight.rules import CameraViolationState
-from steelsight.tracker import SimpleTracker
+from steelsight.gate.monitor import GateLine, GateMonitor
+from steelsight.people.identity import LinkBook
+from steelsight.safety.monitor import CooldownBook, SafetyMonitor
+from steelsight.safety.rules import CameraViolationState
+from steelsight.vision.tracker import SimpleTracker
 
 
 class FakeDetector:

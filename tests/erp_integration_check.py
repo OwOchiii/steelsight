@@ -67,9 +67,10 @@ print("users", ids)
 det_uri = erp_uri.replace("postgres:@", "steelsight_detection:detpw@").replace("//postgres@", "//steelsight_detection:detpw@")
 if "steelsight_detection" not in det_uri:
     det_uri += ("&" if "?" in det_uri else "?") + "user=steelsight_detection&password=detpw"
-from steelsight import config, sync
-from steelsight.outbox import Outbox
-from steelsight import db as ldb
+from steelsight.core import config
+from steelsight.erp import sync
+from steelsight.erp.outbox import Outbox
+from steelsight.core import db as ldb
 config.SITE_TIME_ZONE = "Asia/Ho_Chi_Minh"
 local = ldb.make_engine(os.path.join(work, "local.db"))
 erp = sync.ErpSync(Outbox(local), sync.ErpReference(),

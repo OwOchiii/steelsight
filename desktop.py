@@ -35,14 +35,15 @@ def _free_loopback_port() -> int:
 
 def main():
     import cv2
-    from steelsight import config
+    from steelsight.core import config
     cv2.setNumThreads(max(1, int(config.OPENCV_NUM_THREADS)))
 
     import uvicorn
-    from steelsight.web.server import app
+    from steelsight.web import access
+    from steelsight.web.app import app
 
     port = _free_loopback_port()
-    url = f"http://127.0.0.1:{port}/"
+    url = access.launch_url(f"http://127.0.0.1:{port}")
     # log_config=None: KHÔNG để uvicorn cấu hình logging (formatter của nó gọi
     # stdout.isatty() -> lỗi trên bản .exe windowed). App vẫn chạy bình thường.
     server = uvicorn.Server(uvicorn.Config(
@@ -79,7 +80,7 @@ def main():
     import webbrowser
     if not getattr(server, "started", False):
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
-        print(f"SteelSight AI đang chạy: {url}")
+        print(f"SteelSight AI đang chạy: http://127.0.0.1:{port}/")
         server.run()                  # chặn tới khi Ctrl+C / đóng cửa sổ console
     else:
         webbrowser.open(url)

@@ -67,7 +67,7 @@ fi
 CUDA_OK="$("$VPY" -c 'import torch; print(1 if torch.cuda.is_available() else 0)' 2>/dev/null || echo 0)"
 if [ "$CUDA_OK" = "1" ]; then
     echo "[6/6] Build TensorRT engine cho GPU nay (vai phut, chi lam 1 lan)..."
-    "$VPY" "$ROOT/build_engine.py" || echo "[CANH BAO] Build engine loi - app van chay bang .pt/.onnx (GPU)."
+    "$VPY" "$ROOT/scripts/build_engine.py" || echo "[CANH BAO] Build engine loi - app van chay bang .pt/.onnx (GPU)."
 else
     echo "[6/6] Khong co CUDA -> bo qua TensorRT (app chay CPU)."
 fi
