@@ -5,7 +5,7 @@ Runs on Linux / WSL (pgserver ships Postgres + pgvector as a pip wheel):
     python3 -m venv /tmp/pgenv && /tmp/pgenv/bin/pip install pgserver "psycopg[binary]" sqlalchemy
     mkdir -p /tmp/erp-it && /tmp/pgenv/bin/python tests/erp_integration_check.py /tmp/erp-it
 
-Applies V1..V9 + afterMigrate__enable_rls.sql from STEELSIGHT_ERP_MIGRATIONS (default
+Applies every V*.sql (V1..V13 now) + afterMigrate__enable_rls.sql from STEELSIGHT_ERP_MIGRATIONS (default
 ../steelsight_erp/src/main/resources/db/migration), seeds a gate, a zone camera, two vests and two
 workers, then drives ErpSync.apply() AS THE steelsight_detection ROLE, so column grants and RLS
 policies are exercised. pgserver has no btree_gist, so only the shift-overlap EXCLUDE constraint
@@ -179,7 +179,23 @@ with conn.cursor() as cur:
 conn.commit()
 check("close_stale_check_ins executable by detection role", n is not None)
 
-# 12. ERP notifications fired by the violation trigger (owner view)
+# 12. gate screen: today's list with full names (V13), read as the detection role
+from steelsight.gate import board as gboard
+with conn.cursor() as cur:
+    cur.execute(gboard.SQL_TODAY, {"tz": "Asia/Ho_Chi_Minh"})
+    today = cur.fetchall()
+conn.commit()
+check("gate screen: today's visits readable by detection role", len(today) > 0)
+check("gate screen: full_name readable (V13)", any(r[2] == "Nguyen Van A" for r in today))
+try:
+    with conn.cursor() as cur:
+        cur.execute("SELECT password_hash FROM app_user LIMIT 1")
+    check("detection role cannot read password_hash", False)
+except psycopg.errors.InsufficientPrivilege:
+    conn.rollback()
+    check("detection role cannot read password_hash", True)
+
+# 13. ERP notifications fired by the violation trigger (owner view)
 with psycopg.connect(erp_uri) as oc:
     kinds = oc.execute("SELECT kind FROM notification").fetchall()
 print("notifications", kinds)

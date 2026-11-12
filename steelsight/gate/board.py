@@ -5,9 +5,8 @@ Chỉ đọc. Một dòng xuất hiện ở đây nghĩa là lượt qua cổng 
 đúng điều công nhân cần biết khi nhìn màn hình. Giờ đổi sang múi giờ site ngay trong SQL nên
 không phụ thuộc múi giờ / tzdata của máy Windows.
 
-Họ tên (app_user.full_name): user CSDL của ERP (DB_USERNAME trong .env) đọc được. Vai trò
-steelsight_detection thì không được GRANT cột này -> tự lùi về mã nhân viên và thử lại họ tên
-sau NAME_RETRY_SECONDS.
+Họ tên (app_user.full_name): vai trò steelsight_detection đọc được từ migration V13 của ERP.
+CSDL chưa chạy V13 -> bị từ chối cột này -> tự lùi về mã nhân viên, thử lại sau NAME_RETRY_SECONDS.
 """
 import threading
 import time
@@ -104,8 +103,8 @@ class GateBoard:
         params = config.erp_db_params()
         if params is None:
             return {"ok": False, "tz": tz, "rows": [], "names": False,
-                    "error": "Chưa cấu hình CSDL: đặt DB_URL, DB_USERNAME, DB_PASSWORD "
-                             "(hoặc STEELSIGHT_DB_URL) trong .env rồi mở lại app."}
+                    "error": "Chưa cấu hình CSDL: đặt DETECTION_DB_HOST, DETECTION_DB_USER, "
+                             "DETECTION_DB_PASSWORD (hoặc STEELSIGHT_DB_URL) trong .env rồi mở lại app."}
         if not self._names_ok and now - self._names_failed_at >= NAME_RETRY_SECONDS:
             self._names_ok = True
         try:
@@ -123,7 +122,7 @@ class GateBoard:
                          "time_in": t_in, "time_out": t_out, "auto_closed": bool(auto_closed)})
         return {"ok": True, "day": day, "tz": tz, "rows": rows, "names": self._names_ok,
                 "error": "" if self._names_ok else
-                "User CSDL này không được đọc họ tên — đang hiện mã nhân viên."}
+                "CSDL chưa cho đọc họ tên (cần migration V13 của ERP) — đang hiện mã nhân viên."}
 
     def _query(self, conn, tz: str, now: float):
         with conn.cursor() as cur:

@@ -6,6 +6,7 @@ This folder documents the SteelSight PPE detection software in `steelsight/`, an
 
 | Document | Read it for | Audience |
 | --- | --- | --- |
+| [SETUP.md](./SETUP.md) | Setting up from scratch: models (training and the TensorRT engine), install, connecting to Supabase, cameras, running the dashboard and the gate screen, troubleshooting | Whoever installs or demos the app; start here to run it |
 | [SYSTEM_OVERVIEW.md](./SYSTEM_OVERVIEW.md) | What the system does: gate check-in and check-out with vest linking, violation rules, ERP sync and outbox, configuration, comparison with the target architecture, known issues | Everyone; start here |
 | [TECHNICAL_ARCHITECTURE.md](./TECHNICAL_ARCHITECTURE.md) | Modules, threads, the engine loop, detector backends, tracking and association, rule pseudocode, database tables, events, web layer, configuration, resilience, packaging | Developers |
 | [REQUIREMENTS_SPECIFICATION.md](./REQUIREMENTS_SPECIFICATION.md) | Each requirement with its status (met, partial, not met, disabled), and the ERP integration requirements | Product, QA, developers |
@@ -37,7 +38,7 @@ The target architecture for both is in `../steelsight_architecture_v2.drawio`.
 
 ## Other documents in the repository
 
-These are in Vietnamese at the repository root, and weren't part of this rewrite: `README.md`, `HUONG_DAN_CAI_DAT.md` (installation), `HUONG_DAN_SU_DUNG.md` (user guide) and `DEMO_README.md`. `DEMO_README.md` explains that this repository is a demo copy of the customer build, with sign-in and licensing deliberately switched off. The other three still describe mandatory sign-in and licence activation.
+These are in Vietnamese at the repository root, and weren't part of this rewrite: `README.md`, `HUONG_DAN_CAI_DAT.md` (installation, replaced by `SETUP.md`), `HUONG_DAN_SU_DUNG.md` (user guide) and `DEMO_README.md`. `DEMO_README.md` explains that this repository is a demo copy of the customer build, with sign-in and licensing deliberately switched off. The other three still describe mandatory sign-in and licence activation.
 
 ## Keeping these documents current
 

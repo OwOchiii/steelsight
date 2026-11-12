@@ -169,12 +169,16 @@ SYNC_RETRY_MAX_SECONDS = 60.0      # lỗi tạm thời: thử lại với backo
 REFERENCE_REFRESH_SECONDS = 300.0  # nạp lại camera / áo / gallery khuôn mặt / liên kết áo
 CLOSE_STALE_INTERVAL_SECONDS = 600.0   # gọi close_stale_check_ins() theo chu kỳ
 ENROLL_POLL_SECONDS = 30.0         # quét face_embedding PENDING
-# CSDL ERP cho đồng bộ (ghi check-in / vi phạm) VÀ màn hình cổng (/gate). Dùng STEELSIGHT_DB_URL
-# nếu có; không thì dùng chung login của ERP: DB_URL (dạng JDBC) + DB_USERNAME + DB_PASSWORD.
-BOARD_JDBC_URL = ""                # .env DB_URL: jdbc:postgresql://<pooler>:5432/postgres?sslmode=require
-BOARD_DB_USER = ""                 # .env DB_USERNAME
-BOARD_DB_PASSWORD = ""             # .env DB_PASSWORD
+# CSDL ERP cho đồng bộ (ghi check-in / vi phạm) VÀ màn hình cổng (/gate), LUÔN bằng vai trò hạn chế
+# steelsight_detection (ADR-004). Dùng STEELSIGHT_DB_URL nếu có; không thì ghép từ 3 biến dưới
+# (giống .env.example của ERP) -> mật khẩu có ký tự đặc biệt không phải mã hoá vào URL.
+# Cố ý KHÔNG đọc DB_URL / DB_USERNAME / DB_PASSWORD: đó là login chủ (owner) của ERP.
+DETECTION_DB_HOST = ""             # .env DETECTION_DB_HOST: <pooler host>
+DETECTION_DB_USER = ""             # .env DETECTION_DB_USER: steelsight_detection.<project ref>
+DETECTION_DB_PASSWORD = ""         # .env DETECTION_DB_PASSWORD
+DETECTION_DB_PORT = 5432           # session pooler
 GATE_BOARD_REFRESH_SECONDS = 2.0   # đọc lại Supabase tối đa 1 lần / ngần này giây
+GATE_WINDOW_ON_START = True        # app desktop: tự mở cửa sổ màn hình cổng khi có camera cổng
 ALERT_TIMEOUT_SECONDS = 90.0       # ERP trên Render có thể đang ngủ -> cho thời gian thức dậy
 
 # ---- Cổng ra vào (camera vai trò "gate") ----
@@ -312,6 +316,7 @@ _OVERRIDABLE = {
     "snapshot_bucket": "SNAPSHOT_BUCKET",
     "face_photo_bucket": "FACE_PHOTO_BUCKET",
     "site_time_zone": "SITE_TIME_ZONE",
+    "gate_window_on_start": "GATE_WINDOW_ON_START",
     "sync_retry_max_seconds": "SYNC_RETRY_MAX_SECONDS",
     "reference_refresh_seconds": "REFERENCE_REFRESH_SECONDS",
     "close_stale_interval_seconds": "CLOSE_STALE_INTERVAL_SECONDS",
@@ -412,9 +417,9 @@ _SECRET_ENV = {
     "STEELSIGHT_ERP_URL": "ERP_API_URL",
     "STEELSIGHT_DETECTION_API_KEY": "DETECTION_API_KEY",
     "SUPABASE_FACE_BUCKET": "FACE_PHOTO_BUCKET",
-    "DB_URL": "BOARD_JDBC_URL",
-    "DB_USERNAME": "BOARD_DB_USER",
-    "DB_PASSWORD": "BOARD_DB_PASSWORD",
+    "DETECTION_DB_HOST": "DETECTION_DB_HOST",
+    "DETECTION_DB_USER": "DETECTION_DB_USER",
+    "DETECTION_DB_PASSWORD": "DETECTION_DB_PASSWORD",
 }
 
 
@@ -458,17 +463,13 @@ def erp_db_params() -> Optional[dict]:
     """Tham số psycopg.connect tới CSDL ERP (đồng bộ + màn hình cổng); None nếu chưa cấu hình."""
     if ERP_DB_URL:
         return {"conninfo": ERP_DB_URL}
-    url = (BOARD_JDBC_URL or "").strip()
-    if not url:
+    host = (DETECTION_DB_HOST or "").strip()
+    if not (host and DETECTION_DB_USER):
         return None
-    if url.startswith("jdbc:"):
-        url = url[len("jdbc:"):]
-    params = {"conninfo": url}
-    # Truyền riêng user / password -> không phải mã hoá ký tự đặc biệt vào URL.
-    if BOARD_DB_USER:
-        params["user"] = BOARD_DB_USER
-    if BOARD_DB_PASSWORD:
-        params["password"] = BOARD_DB_PASSWORD
+    params = {"conninfo": f"postgresql://{host}:{int(DETECTION_DB_PORT)}/postgres?sslmode=require",
+              "user": DETECTION_DB_USER}
+    if DETECTION_DB_PASSWORD:
+        params["password"] = DETECTION_DB_PASSWORD
     return params
 
 

@@ -33,12 +33,37 @@ def _free_loopback_port() -> int:
         s.close()
 
 
-class _GateWindow:
-    """Cửa sổ màn hình cổng cho công nhân: màn hình phụ (toàn màn hình) nếu có, chỉ 1 cửa sổ."""
+TASKBAR_PX = 48          # chừa thanh taskbar Windows khi xếp 2 cửa sổ trên 1 màn hình
+MAIN_SHARE = 0.58        # 1 màn hình: bảng điều khiển bên trái 58%, màn hình cổng bên phải
 
-    def __init__(self, webview, url: str):
+
+def gate_layout(screens):
+    """Vị trí 2 cửa sổ. Trả về (kwargs cho cửa sổ cổng, (x, y, w, h) cho cửa sổ chính hoặc None).
+
+    - Có màn hình phụ: cổng toàn màn hình ở màn hình 2 (quay về phía công nhân), cửa sổ chính
+      giữ nguyên.
+    - Chỉ 1 màn hình: vẫn là 2 cửa sổ riêng, xếp cạnh nhau — chính bên trái, cổng bên phải.
+    """
+    screens = list(screens or [])
+    if len(screens) > 1:
+        return {"screen": screens[1], "fullscreen": True}, None
+    if not screens:
+        return {"width": 1280, "height": 800, "min_size": (640, 480)}, None
+    s = screens[0]
+    h = max(480, int(s.height) - TASKBAR_PX)
+    split = int(int(s.width) * MAIN_SHARE)
+    gate = {"x": int(s.x) + split, "y": int(s.y), "width": int(s.width) - split, "height": h,
+            "min_size": (480, 480)}
+    return gate, (int(s.x), int(s.y), split, h)
+
+
+class _GateWindow:
+    """Cửa sổ màn hình cổng cho công nhân — luôn là cửa sổ RIÊNG, chỉ mở 1 cái."""
+
+    def __init__(self, webview, url: str, main_win=None):
         self.webview = webview
         self.url = url
+        self.main = main_win
         self.win = None
         self._lock = threading.Lock()
 
@@ -51,12 +76,28 @@ class _GateWindow:
                     return
                 except Exception:
                     self.win = None
-            screens = list(getattr(self.webview, "screens", None) or [])
-            second = screens[1] if len(screens) > 1 else None
-            kw = {"screen": second, "fullscreen": True} if second else \
-                {"width": 1280, "height": 800, "min_size": (900, 600)}
-            self.win = self.webview.create_window("SteelSight — Màn hình cổng", self.url, **kw)
+            gate_kw, main_rect = gate_layout(getattr(self.webview, "screens", None))
+            self.win = self.webview.create_window("SteelSight — Màn hình cổng", self.url, **gate_kw)
             self.win.events.closed += self._closed
+            if main_rect is not None and self.main is not None:
+                x, y, w, h = main_rect
+                try:
+                    self.main.restore()
+                    self.main.move(x, y)
+                    self.main.resize(w, h)
+                except Exception as e:
+                    print(f"[Desktop] không xếp được cửa sổ chính: {e}")
+
+    def open_on_start(self):
+        """Gọi khi giao diện đã chạy: tự mở màn hình cổng nếu bật và có camera cổng."""
+        try:
+            from steelsight.core import config
+            from steelsight.web.routes.gate_board import gate_cameras
+            if config.GATE_WINDOW_ON_START and gate_cameras():
+                time.sleep(1.0)          # để cửa sổ chính hiện ra trước
+                self.open()
+        except Exception as e:
+            print(f"[Desktop] không mở được màn hình cổng: {e}")
 
     def _closed(self):
         with self._lock:
@@ -106,12 +147,12 @@ def main():
             base = f"http://127.0.0.1:{port}"
             main_win = webview.create_window(
                 "SteelSight AI — Giám sát an toàn lao động",
-                url, width=1480, height=900, min_size=(1100, 700))
-            gate = _GateWindow(webview, access.launch_url(base, windows.GATE_PATH))
+                url, width=1480, height=900, min_size=(800, 600))
+            gate = _GateWindow(webview, access.launch_url(base, windows.GATE_PATH), main_win)
             windows.register(gate.open)
             # Đóng cửa sổ chính = thoát app, kể cả khi màn hình cổng còn mở.
             main_win.events.closed += gate.close
-            webview.start()           # chặn tới khi đóng hết cửa sổ
+            webview.start(gate.open_on_start)   # chặn tới khi đóng hết cửa sổ
             server.should_exit = True
             time.sleep(0.5)
             return 0

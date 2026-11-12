@@ -35,6 +35,13 @@ Times are UTC+7. Nothing from these two days is committed yet.
 | 13:32 | Use the ERP login instead of creating another database user | ERP sync and the gate screen both connect with `DB_URL`, `DB_USERNAME` and `DB_PASSWORD`; a bug where the sync dropped the username and password was fixed before finishing; 1 new test | Not committed |
 | 13:36 | Write an AI log and transcripts like the ERP's | This log, `transcript/11-11-2026.md` and `transcript/12-11-2026.md` | Not committed |
 | 13:45 | Check that faces are pulled from Supabase Storage and that check-in and violation photos are pushed there, and save YOLO person-box crops of check-in and check-out for the gate screen | Confirmed the face pull (every 30 s) and photo push already existed; found the `detection-snapshots` bucket missing, so the app now creates it (private) on first upload; check-out crops are uploaded to `check-outs/<date>/<check_in id>.jpg`; the gate screen shows the crop in the banner and in each row; 5 tests | Not committed |
+| 14:00 | Rewrite how to set up and run the app, including creating the models, and keep the gate screen as a second window even with only 1 screen | `docs/SETUP.md` (models and training, TensorRT engine, install, `.env`, cameras, the two windows, troubleshooting), `QUICK_REFERENCE.md` and `docs/README.md` updated; the gate screen opens at startup, full screen on a second monitor or side by side with the dashboard on one monitor; 3 tests | Not committed |
+| 14:10 | Asked whether port 5432 is blocked and how to test it, whether it conflicts with the local PostgreSQL, whether the `.env` URL is wrong, and why Render can connect | Confirmed from Windows that 443 is open and 5432 and 6543 are blocked; PowerShell and login test commands; explained there's no conflict with the local PostgreSQL 18 on `127.0.0.1:5432`; checked `.env` (masked) and found it correct; a phone hotspot worked | None |
+| 14:30 | Asked whether using the ERP login breaks ADR-004 | Yes: the shared-database part is kept, but the least-privilege role isn't | None |
+| 14:35 | Go back to `steelsight_detection`, add the `full_name` grant, and explain how to set up the role in Supabase | ERP: migration `V13__detection_reads_worker_name.sql`, `schema_checks.sql`, ADR-004 and the IAM TDS updated. Detection: connects only as the limited role through `DETECTION_DB_HOST`, `DETECTION_DB_USER` and `DETECTION_DB_PASSWORD` (or `STEELSIGHT_DB_URL`), and ignores the ERP owner login; `docs/SETUP.md` section 4 and `QUICK_REFERENCE.md` rewritten; the integration check passes 24/24 including V13 | Not committed |
+| 15:20 | Docker is up, so test everything | Full ERP suite: 266 of 267 passed, including `SchemaChecksSqlTest` with V13; the one failure was a shift test with a fixed date that went into the past on 11 November; detection unit tests 84/84 | None |
+| 15:35 | Explained how Flyway applies migrations, then asked to fix the date test in the ERP | The edit-shift test now uses a date a week ahead in site time; full ERP suite 267/267 | Not committed |
+| 15:50 | Check 3 CodeRabbit review comments on the ERP and fix only real problems | All 3 confirmed. A sign-in checked against an old password could keep its session if the password changed mid-sign-in: `FirstSignInHandler` now re-reads the hash after the session is registered and refuses the sign-in if it changed, with `FirstSignInHandlerTest`. The `email`/`phone_number` schema check is split in two. The 9 November transcript gets a dated correction: HMAC timestamps only limit replays to the window. Full ERP suite 270/270 | Not committed |
 
 ## Decisions made by the developer
 
@@ -52,7 +59,9 @@ Times are UTC+7. Nothing from these two days is committed yet.
 - The gate screen is a separate window from the dashboard used by guards, HSE and admins.
 - Check-out photos go to Storage only, at a fixed path, with no ERP column for now.
 - The gate screen shows check-in and check-out photos on the banner and on every row of the table, so they're visible to everyone at the gate.
-- For the capstone demo, the detection app uses the ERP's own database login for both reading and writing, instead of creating the `steelsight_detection` login. `STEELSIGHT_DB_URL` still takes over if it is set.
+- The gate screen stays a separate window even with one monitor, placed beside the dashboard.
+- For the capstone demo, the detection app first used the ERP's own database login, to avoid another database user. This was reversed the same day because it broke ADR-004: the app now connects only as `steelsight_detection`.
+- The ERP gets migration V13 so the detection role can read `full_name` for the gate screen. This is an ERP edit the gate screen needs, done the way ADR-004 requires.
 
 ## Problems and how they were handled
 
@@ -73,6 +82,8 @@ Times are UTC+7. Nothing from these two days is committed yet.
 | `starlette.testclient` needs `httpx2`, which isn't installed | Called the route functions directly instead of installing packages |
 | Windows Python's console couldn't print Vietnamese error text from WSL | Printed with `ascii()` |
 | The sync connection dropped the username and password after switching to `DB_URL` | Fixed before reporting, with a test |
+| Using the ERP owner login broke ADR-004's least-privilege role | Reverted to `steelsight_detection`; the app now ignores the owner login, with a test |
+| The ERP's `SchemaChecksSqlTest` needs Docker, which wasn't running | Checked V13 with `tests/erp_integration_check.py` on a throwaway Postgres in WSL instead |
 | Supabase had no `detection-snapshots` bucket, so every check-in and violation upload would have been rejected and the row dropped | The app checks for the bucket once per run and creates it as private if missing |
 | Some of Claude's progress notes weren't in the saved session file yet | Filled in from the live conversation in the 12 November transcript |
 
@@ -84,7 +95,8 @@ Times are UTC+7. Nothing from these two days is committed yet.
 - Rebuild the TensorRT engine on the laptop with `.venv\Scripts\python.exe scripts\build_engine.py`, since `settings.json` now points at it at 640.
 - Change the `192.168.1.102` camera from the sub stream (`/Streaming/Channels/102`) to the main stream (`101`).
 - Open the gate window on the demo PC with two monitors to check it goes full screen on the second one. It hasn't been launched yet.
-- The gate PC now holds the ERP's main database login, which can change anything in the database. That's fine for the demo; create the limited login before any real use.
+- Run `ALTER ROLE steelsight_detection LOGIN PASSWORD '…';` in Supabase's SQL editor, and put the `DETECTION_DB_*` lines in `.env` (`docs/SETUP.md` 4.1 and 4.2). Remove the ERP's `DB_*` lines from the detection `.env`; they're ignored now, but the gate PC doesn't need the owner password.
+- Deploy the ERP with V13, so the gate screen shows names instead of employee codes. The full ERP suite passes (267/267) with Docker.
 - The ERP doesn't show check-out photos. They're in Storage at `check-outs/<date>/<check_in id>.jpg` for when that page is built.
 - Photos on the gate screen come from crops saved on this PC. Visits recorded by another PC or entered by hand show no photo.
 - Measure real detection range in the room on rehearsal day, for the report.

@@ -60,8 +60,8 @@ ROWS = [
 
 @pytest.fixture
 def db_cfg(cfg):
-    cfg(ERP_DB_URL="", BOARD_JDBC_URL="jdbc:postgresql://pooler:5432/postgres?sslmode=require",
-        BOARD_DB_USER="postgres.ref", BOARD_DB_PASSWORD="p@ss:w/rd", GATE_BOARD_REFRESH_SECONDS=2.0)
+    cfg(ERP_DB_URL="", DETECTION_DB_HOST="pooler", DETECTION_DB_USER="steelsight_detection.ref",
+        DETECTION_DB_PASSWORD="p@ss:w/rd", GATE_BOARD_REFRESH_SECONDS=2.0)
 
 
 def make(conn, now=None):
@@ -76,10 +76,21 @@ def make(conn, now=None):
     return b, t, seen
 
 
-def test_jdbc_url_from_env_becomes_psycopg_params(db_cfg):
+def test_detection_login_from_env_becomes_psycopg_params(db_cfg):
     assert config.erp_db_params() == {
         "conninfo": "postgresql://pooler:5432/postgres?sslmode=require",
-        "user": "postgres.ref", "password": "p@ss:w/rd"}
+        "user": "steelsight_detection.ref", "password": "p@ss:w/rd"}
+
+
+def test_erp_owner_login_is_never_used(cfg, monkeypatch):
+    """ADR-004: DB_URL / DB_USERNAME / DB_PASSWORD are the ERP owner's login; ignore them."""
+    monkeypatch.setenv("DB_URL", "jdbc:postgresql://pooler:5432/postgres?sslmode=require")
+    monkeypatch.setenv("DB_USERNAME", "postgres.ref")
+    monkeypatch.setenv("DB_PASSWORD", "owner")
+    cfg(ERP_DB_URL="", DETECTION_DB_HOST="", DETECTION_DB_USER="", DETECTION_DB_PASSWORD="")
+    monkeypatch.setattr(config, "_read_env_file", lambda path: {})
+    config.load_secrets()
+    assert config.erp_db_params() is None
 
 
 def test_steelsight_db_url_wins(db_cfg, cfg):
@@ -89,9 +100,9 @@ def test_steelsight_db_url_wins(db_cfg, cfg):
 
 
 def test_not_configured(cfg):
-    cfg(ERP_DB_URL="", BOARD_JDBC_URL="")
+    cfg(ERP_DB_URL="", DETECTION_DB_HOST="", DETECTION_DB_USER="")
     out = GateBoard(connect=lambda p: pytest.fail("must not connect")).today()
-    assert out["ok"] is False and "DB_URL" in out["error"]
+    assert out["ok"] is False and "DETECTION_DB_HOST" in out["error"]
 
 
 def test_rows_numbered_with_names(db_cfg):
@@ -100,7 +111,7 @@ def test_rows_numbered_with_names(db_cfg):
     assert out["ok"] and out["day"] == "2026-11-12" and out["names"]
     assert [(r["no"], r["name"], r["time_in"], r["time_out"]) for r in out["rows"]] == [
         (1, "Nguyễn Văn A", "07:01:02", "11:30:00"), (2, "Trần Thị B", "07:15:40", None)]
-    assert seen[0]["user"] == "postgres.ref"
+    assert seen[0]["user"] == "steelsight_detection.ref"
 
 
 def test_cached_between_polls(db_cfg):
@@ -133,7 +144,7 @@ def test_connection_error_reported_and_dropped(db_cfg):
     assert out["ok"] is False and "timeout" in out["error"]
 
 
-def test_erp_sync_uses_the_erp_login_from_env(db_cfg, cfg, monkeypatch):
+def test_erp_sync_uses_the_detection_login_from_env(db_cfg, cfg, monkeypatch):
     import sys
     import types
     from steelsight.erp.sync import ErpSync
@@ -148,7 +159,7 @@ def test_erp_sync_uses_the_erp_login_from_env(db_cfg, cfg, monkeypatch):
     sync._connect()
     conninfo, kw = calls[0]
     assert conninfo == "postgresql://pooler:5432/postgres?sslmode=require"
-    assert kw["user"] == "postgres.ref" and kw["password"] == "p@ss:w/rd"
+    assert kw["user"] == "steelsight_detection.ref" and kw["password"] == "p@ss:w/rd"
 
 
 def test_photos_matched_by_worker_direction_and_time():

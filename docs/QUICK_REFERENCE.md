@@ -17,22 +17,26 @@ Facts for day-to-day work on the detection app, taken from the code. For explana
 
 ## Connect to the ERP
 
-1. In the ERP's Supabase project:
-   - Run `ALTER ROLE steelsight_detection LOGIN PASSWORD '…'` (`docs/erp_docs/deployment.md`).
-   - Create the private buckets `detection-snapshots` and `face-photos`.
-   - Make sure the cameras (`camera.camera_code`) and vests (`ppe_vest.vest_code`) exist.
-2. Create `.env` beside the app (or in `data/`). It's git-ignored:
+Full steps are in `SETUP.md` section 4. In short:
+
+1. In Supabase's SQL editor, once: `ALTER ROLE steelsight_detection LOGIN PASSWORD '…';`. The role, its grants and RLS policies come from the ERP's migrations (ADR-004; V13 adds `full_name`).
+2. In the ERP, make sure the cameras (`camera.camera_code`) and vests (`ppe_vest.vest_code`) exist.
+3. Create `.env` beside the app (or in `data/`). It's git-ignored:
 
    ```dotenv
-   STEELSIGHT_DB_URL=postgresql://steelsight_detection.<project-ref>:<password>@<pooler-host>:5432/postgres?sslmode=require
+   DETECTION_DB_HOST=<pooler-host>
+   DETECTION_DB_USER=steelsight_detection.<project-ref>
+   DETECTION_DB_PASSWORD=<that password>
    SUPABASE_URL=https://<project-ref>.supabase.co
    SUPABASE_SERVICE_KEY=<server key>
-   STEELSIGHT_ERP_URL=https://<app>.onrender.com
+   SUPABASE_FACE_BUCKET=face-photos
    STEELSIGHT_DETECTION_API_KEY=<same value as the ERP>
    ```
 
-3. Restart the app. In Settings → *Camera của bạn*, give every camera its ERP code, set the gate camera's role to *Cổng*, and draw its line with *Vạch cổng*.
-4. Settings → *Đồng bộ ERP*: switch it on and save. The header chip should show **ERP ✓**.
+   `STEELSIGHT_DB_URL` (a full `postgresql://` URL) takes priority if set. The ERP's owner login (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`) is never used. The `detection-snapshots` bucket is created automatically, as private, on the first upload.
+
+4. Restart the app. In Settings → *Camera của bạn*, give every camera its ERP code, set the gate camera's role to *Cổng*, and draw its line with *Vạch cổng*.
+5. Settings → *Đồng bộ ERP*: switch it on and save. The header chip should show **ERP ✓**.
 
 ## Files
 
@@ -125,6 +129,7 @@ The `UI` column says whether the settings screen saves the key. Set any other ke
 | `gate_repeat_seconds` | 30.0 | Ignore the same worker crossing the same way again within this time | No |
 | `gate_require_ppe` | false | When entering, wait for the hard hat and vest to be seen before checking in. Check-in still happens on timeout, with the crossing time, and a note of what was missing | Yes |
 | `gate_ppe_wait_seconds` | 5.0 | How long to wait, counted from the crossing | Yes |
+| `gate_window_on_start` | true | Desktop app: open the worker gate screen window at startup when a camera has the gate role. Full screen on a second monitor; side by side with the dashboard on one monitor | No |
 
 The line itself is set for each camera in `cameras.json` as `gate_line: {a: [x, y], b: [x, y], inside: [x, y]}`, using fractions of the frame. Draw it in Settings.
 
@@ -142,7 +147,7 @@ The line itself is set for each camera in `cameras.json` as `gate_line: {a: [x, 
 | `sync_retry_max_seconds` | 60 | Maximum backoff | No |
 | `alert_timeout_seconds` | 90 | Allows Render to wake up | No |
 
-Secrets come only from the environment or `.env`: `STEELSIGHT_DB_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `STEELSIGHT_ERP_URL`, `STEELSIGHT_DETECTION_API_KEY`.
+Secrets come only from the environment or `.env`: `DETECTION_DB_HOST`, `DETECTION_DB_USER`, `DETECTION_DB_PASSWORD` (or `STEELSIGHT_DB_URL`), `SUPABASE_URL`, `SUPABASE_FACE_BUCKET`, `SUPABASE_SERVICE_KEY`, `STEELSIGHT_ERP_URL`, `STEELSIGHT_DETECTION_API_KEY`.
 
 ### Cameras, storage, reports, notifications, server
 
@@ -175,6 +180,9 @@ Every route is open in this build, because the login check is bypassed. Bodies a
 | --- | --- | --- |
 | GET | `/api/workers` | Workers with a READY face from the ERP, and their current vest |
 | GET | `/api/attendance?day=YYYY-MM-DD` | Local gate log for the day: `events`, `entries`, `exits`, `active_links` |
+| GET | `/gate` | Worker gate screen (`?kiosk=1` hides the link back to the dashboard, `?cam=N` picks the gate camera) |
+| GET | `/api/gate-board` | Today's visits from Supabase with local photo URLs, the gate cameras, and connection status |
+| POST | `/api/gate-window` | Open the gate screen as its own desktop window; `ok: false` in a browser |
 | GET | `/api/vest` | Active vest links |
 | GET | `/api/faceid/status` | Face model status and gallery size |
 | GET | `/api/erp/status` | Sync state, outbox counts, recent failed events |
@@ -240,7 +248,7 @@ SELECT id, violation_type, detected_at FROM violation WHERE user_id IS NULL ORDE
 
 | Symptom | Check |
 | --- | --- |
-| Header says **ERP: thiếu .env** | `STEELSIGHT_DB_URL` isn't set. Put `.env` beside the app or in `data/`, then restart |
+| Header says **ERP: thiếu .env** | Neither `DETECTION_DB_HOST` + `DETECTION_DB_USER` nor `STEELSIGHT_DB_URL` is set. Put `.env` beside the app or in `data/`, then restart |
 | **ERP: mất kết nối** | Hover the chip for the error. Check internet access, the pooler host and port 5432, the role password, and whether the Supabase project is paused (free tier). Events wait in the outbox |
 | Events listed as rejected in Settings | Usually an unknown camera code: add it to the ERP `camera` table or fix the camera's code, then press *Gửi lại sự kiện bị từ chối* |
 | ERP violations have no photo | Storage isn't configured (`SUPABASE_URL` and `SUPABASE_SERVICE_KEY`), or the `detection-snapshots` bucket is missing |
