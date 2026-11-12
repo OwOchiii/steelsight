@@ -1,0 +1,374 @@
+<mxfile host="drawio-plugin" modified="2026-11-06T02:39:58.937Z" agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36" version="22.1.22" etag="Fpa1wsDYKQSkMUZElxdh" type="embed" pages="2">
+  <diagram name="System architecture" id="arch">
+    <mxGraphModel dx="1793" dy="1888" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2200" pageHeight="1000" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="arch_1" value="Steelsight ERP: system architecture" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=18;fontColor=#292524;fontStyle=1;" parent="1" vertex="1">
+          <mxGeometry x="30" y="14" width="560" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="user" value="Worker, HSE,&lt;br&gt;Manager, Admin" style="shape=umlActor;html=1;verticalLabelPosition=bottom;verticalAlign=top;fontSize=11;fontColor=#292524;strokeColor=#44403C;fillColor=#FFFFFF;" parent="1" vertex="1">
+          <mxGeometry x="45" y="230" width="40" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="browser" value="&lt;b&gt;Web browser&lt;/b&gt;&lt;br&gt;phone or desktop&lt;br&gt;(server-rendered pages)" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#44403C;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="150" y="200" width="140" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="render" value="Render · free web service" style="rounded=1;arcSize=2;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#6D28D9;dashed=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontStyle=1;fontSize=12;fontColor=#292524;container=1;collapsible=0;" parent="1" vertex="1">
+          <mxGeometry x="400" y="80" width="460" height="430" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_2" value="" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.simpleicons.org/render;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="render" vertex="1">
+          <mxGeometry x="428" y="6" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="proxy" value="&lt;b&gt;Reverse proxy&lt;/b&gt;&lt;br&gt;HTTPS, TLS certificate, onrender.com subdomain&lt;br&gt;&lt;br&gt;run by Render, nothing to install" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#EDE9FE;strokeColor=#6D28D9;fontSize=10;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="render" vertex="1">
+          <mxGeometry x="12" y="105" width="95" height="170" as="geometry" />
+        </mxCell>
+        <mxCell id="erp" value="ERP web app · one container · :8080" style="rounded=1;arcSize=2;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#C2410C;dashed=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontStyle=1;fontSize=12;fontColor=#292524;container=1;collapsible=0;" parent="render" vertex="1">
+          <mxGeometry x="165" y="40" width="275" height="375" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_3" value="" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/docker/docker-original.svg;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="erp" vertex="1">
+          <mxGeometry x="243" y="4" width="24" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="fe" value="&lt;b&gt;Frontend&lt;/b&gt; · server-rendered HTML" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#C2410C;fontSize=11;fontColor=#292524;align=center;verticalAlign=top;spacingLeft=0;spacing=4;" parent="erp" vertex="1">
+          <mxGeometry x="13" y="35" width="250" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_4" value="Thymeleaf" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.simpleicons.org/thymeleaf;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="fe" vertex="1">
+          <mxGeometry x="31" y="24" width="32" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_fe_htmx" value="htmx" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.simpleicons.org/htmx;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="fe" vertex="1">
+          <mxGeometry x="109" y="24" width="32" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_fe_tailwind" value="Tailwind CSS" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.simpleicons.org/tailwindcss;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="fe" vertex="1">
+          <mxGeometry x="187" y="24" width="32" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="be" value="&lt;b&gt;Backend&lt;/b&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#C2410C;fontSize=11;fontColor=#292524;align=center;verticalAlign=top;spacingLeft=0;spacing=6;" parent="erp" vertex="1">
+          <mxGeometry x="13" y="140" width="250" height="222" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_5" value="Spring Boot" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/spring/spring-original.svg;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="be" vertex="1">
+          <mxGeometry x="32" y="25" width="42" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_6" value="Spring Security&lt;br&gt;permission + scope" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.simpleicons.org/springsecurity;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="be" vertex="1">
+          <mxGeometry x="147" y="25" width="42" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_7" value="Spring Data JPA" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/spring/spring-original.svg;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="be" vertex="1">
+          <mxGeometry x="32" y="125" width="42" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_8" value="Flyway&lt;br&gt;owns the schema" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.simpleicons.org/flyway;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="be" vertex="1">
+          <mxGeometry x="147" y="125" width="42" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="supa" value="Supabase · managed cloud" style="rounded=1;arcSize=2;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#166534;dashed=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontStyle=1;fontSize=12;fontColor=#292524;container=1;collapsible=0;" parent="1" vertex="1">
+          <mxGeometry x="1000" y="80" width="350" height="485" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_9" value="" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/supabase/supabase-original.svg;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="supa" vertex="1">
+          <mxGeometry x="318" y="6" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="storage" value="&lt;b&gt;Storage&lt;/b&gt; · private buckets&lt;br&gt;face photos, violation and&lt;br&gt;check-in snapshots" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#166534;fontSize=11;fontColor=#292524;align=left;verticalAlign=middle;spacingLeft=66;spacing=6;" parent="supa" vertex="1">
+          <mxGeometry x="20" y="50" width="310" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_10" value="" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/supabase/supabase-original.svg;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="storage" vertex="1">
+          <mxGeometry x="12" y="40" width="44" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="pg" value="&lt;b&gt;PostgreSQL 17 + pgvector&lt;/b&gt;&lt;br&gt;users, roles, shift, ticket,&lt;br&gt;violation, check_in, ppe_linking&lt;br&gt;face_embedding" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#E7E5E0;strokeColor=#1F2326;fontSize=11;fontColor=#292524;align=left;verticalAlign=middle;spacingLeft=66;spacing=6;" parent="supa" vertex="1">
+          <mxGeometry x="20" y="210" width="310" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_11" value="" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/postgresql/postgresql-original.svg;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="pg" vertex="1">
+          <mxGeometry x="12" y="65" width="46" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_12" value="Data API off, RLS on every table.&lt;br&gt;ERP and detection each use their own DB role." style="shape=note;size=14;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#854D0E;fontSize=11;fontColor=#292524;align=left;verticalAlign=top;spacingLeft=8;spacingRight=8;spacingTop=6;" parent="supa" vertex="1">
+          <mxGeometry x="20" y="405" width="310" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="site" value="Demo site · capstone laptop · RTX 4060 6 GB, 16 GB RAM" style="rounded=1;arcSize=2;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#44403C;dashed=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontStyle=1;fontSize=12;fontColor=#292524;container=1;collapsible=0;" parent="1" vertex="1">
+          <mxGeometry x="1480" y="80" width="680" height="650" as="geometry" />
+        </mxCell>
+        <mxCell id="det" value="Windows desktop app: detection · Python (FastAPI + pywebview)" style="rounded=1;arcSize=2;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#44403C;dashed=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontStyle=1;fontSize=12;fontColor=#292524;container=1;collapsible=0;" parent="site" vertex="1">
+          <mxGeometry x="20" y="40" width="490" height="470" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_13" value="" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/python/python-original.svg;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="det" vertex="1">
+          <mxGeometry x="432" y="6" width="24" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_14" value="" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/docker/docker-original.svg;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="det" vertex="1">
+          <mxGeometry x="460" y="6" width="24" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="sync" value="&lt;b&gt;Sync worker&lt;/b&gt;&lt;br&gt;&lt;br&gt;sends check-ins, check-outs, vest links, violations&lt;br&gt;&lt;br&gt;loads face embeddings&lt;br&gt;&lt;br&gt;enrols new faces from ERP photos&lt;br&gt;&lt;br&gt;calls close_stale_check_ins()" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#44403C;fontSize=11;fontColor=#292524;align=center;verticalAlign=top;spacingLeft=0;spacing=6;" parent="det" vertex="1">
+          <mxGeometry x="20" y="50" width="110" height="400" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_15" value="" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/sqlalchemy/sqlalchemy-original.svg;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="sync" vertex="1">
+          <mxGeometry x="25" y="330" width="60" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="event" value="&lt;b&gt;Event builder&lt;/b&gt;&lt;br&gt;tracks people across frames, debounces repeats&lt;br&gt;gate line: in = check-in + link vest, out = check-out + unlink" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#44403C;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="det" vertex="1">
+          <mxGeometry x="160" y="50" width="140" height="200" as="geometry" />
+        </mxCell>
+        <mxCell id="outbox" value="&lt;b&gt;Local outbox&lt;/b&gt;&lt;br&gt;holds events while the internet is down" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#44403C;fontSize=11;fontColor=#292524;align=center;verticalAlign=top;spacingLeft=0;spacing=6;" parent="det" vertex="1">
+          <mxGeometry x="160" y="300" width="140" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_16" value="" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/sqlite/sqlite-original.svg;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="outbox" vertex="1">
+          <mxGeometry x="50" y="90" width="40" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="face" value="&lt;b&gt;InsightFace&lt;/b&gt;&lt;br&gt;face match at the gate" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#44403C;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="det" vertex="1">
+          <mxGeometry x="330" y="40" width="140" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="ocr" value="&lt;b&gt;EasyOCR&lt;/b&gt;&lt;br&gt;reads the vest ID" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#44403C;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="det" vertex="1">
+          <mxGeometry x="330" y="175" width="140" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="yolo" value="&lt;b&gt;YOLO26&lt;/b&gt;&lt;br&gt;hard hat, vest, gloves, harness" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#44403C;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="det" vertex="1">
+          <mxGeometry x="330" y="310" width="140" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="gate" value="&lt;b&gt;1 gate camera&lt;/b&gt;&lt;br&gt;face + vest, in/out line" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#44403C;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="site" vertex="1">
+          <mxGeometry x="530" y="90" width="130" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="zone" value="&lt;b&gt;3 zone cameras&lt;/b&gt;&lt;br&gt;CAM-B2 ..." style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#44403C;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="site" vertex="1">
+          <mxGeometry x="530" y="360" width="130" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="runner" value="&lt;b&gt;Manual start before a demo&lt;/b&gt;&lt;br&gt;git pull, then run.bat (setup.bat once per machine)" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#44403C;fontSize=11;fontColor=#292524;align=left;verticalAlign=middle;spacingLeft=46;spacing=6;" parent="site" vertex="1">
+          <mxGeometry x="130" y="550" width="370" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_17" value="" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/gitlab/gitlab-original.svg;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="runner" vertex="1">
+          <mxGeometry x="10" y="20" width="34" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="gitlab" value="&lt;b&gt;GitLab&lt;/b&gt;&lt;br&gt;repository&lt;br&gt;merge requests" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#44403C;fontSize=11;fontColor=#292524;align=center;verticalAlign=bottom;spacingLeft=0;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="30" y="650" width="140" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_18" value="" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/gitlab/gitlab-original.svg;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="gitlab" vertex="1">
+          <mxGeometry x="45" y="12" width="50" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="ci" value="GitLab CI/CD · merge requests stop after Scan" style="rounded=1;arcSize=2;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#44403C;dashed=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontStyle=1;fontSize=12;fontColor=#292524;container=1;collapsible=0;" parent="1" vertex="1">
+          <mxGeometry x="210" y="625" width="460" height="175" as="geometry" />
+        </mxCell>
+        <mxCell id="test" value="&lt;b&gt;Test&lt;/b&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#44403C;fontSize=11;fontColor=#292524;align=center;verticalAlign=top;spacingLeft=0;spacing=6;" parent="ci" vertex="1">
+          <mxGeometry x="15" y="40" width="90" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_19" value="" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/maven/maven-original.svg;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="test" vertex="1">
+          <mxGeometry x="10" y="30" width="30" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_20" value="" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/pytest/pytest-original.svg;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="test" vertex="1">
+          <mxGeometry x="47" y="30" width="30" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_21" value="mvn, pytest" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#292524;" parent="test" vertex="1">
+          <mxGeometry x="7" y="70" width="80" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="scan" value="&lt;b&gt;Scan&lt;/b&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#44403C;fontSize=11;fontColor=#292524;align=center;verticalAlign=top;spacingLeft=0;spacing=6;" parent="ci" vertex="1">
+          <mxGeometry x="120" y="40" width="120" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_22" value="Semgrep" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#292524;" parent="scan" vertex="1">
+          <mxGeometry x="8" y="41" width="60" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_23" value="Trivy" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.simpleicons.org/trivy;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="scan" vertex="1">
+          <mxGeometry x="73" y="30" width="34" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="build" value="&lt;b&gt;Build&lt;/b&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#44403C;fontSize=11;fontColor=#292524;align=center;verticalAlign=top;spacingLeft=0;spacing=6;" parent="ci" vertex="1">
+          <mxGeometry x="255" y="40" width="90" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_24" value="image" style="shape=image;html=1;imageAspect=1;aspect=fixed;image=https://cdn.jsdelivr.net/gh/devicons/devicon@v2.16.0/icons/docker/docker-original.svg;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=none;fontSize=10;fontColor=#292524;" parent="build" vertex="1">
+          <mxGeometry x="25" y="30" width="40" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="deploy" value="&lt;b&gt;Deploy&lt;/b&gt;&lt;br&gt;main only" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#44403C;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="ci" vertex="1">
+          <mxGeometry x="360" y="40" width="85" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="registry" value="&lt;b&gt;GitLab Container Registry&lt;/b&gt;&lt;br&gt;ERP image, tagged by commit" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#44403C;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="465" y="850" width="295" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="email" value="&lt;b&gt;Email API&lt;/b&gt; (optional)&lt;br&gt;password reset, notices" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#78716C;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;dashed=1;" parent="1" vertex="1">
+          <mxGeometry x="850" y="650" width="160" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_25" value="&lt;b&gt;Sizing and free-tier limits: 40 workers, 4 cameras&lt;/b&gt;&lt;br&gt;&lt;br&gt;&lt;b&gt;No tunnel or Nginx needed:&lt;/b&gt; Render&#39;s proxy already does HTTPS and forwards to the app.&lt;br&gt;&lt;br&gt;&lt;b&gt;Render:&lt;/b&gt; 512 MB, 0.1 CPU, sleeps after 15 min idle. Open the site a few minutes before the demo. SMTP ports blocked, so email goes over HTTPS.&lt;br&gt;&lt;br&gt;&lt;b&gt;Supabase:&lt;/b&gt; 500 MB database, 1 GB files, pauses after a week idle. At about 100 KB each, 1 GB holds roughly 10,000 snapshots.&lt;br&gt;&lt;br&gt;&lt;b&gt;Laptop GPU:&lt;/b&gt; start with a small YOLO26 model at about 5 frames per second per camera, and run OCR only on vest crops.&lt;br&gt;&lt;br&gt;&lt;b&gt;If Render sleeps,&lt;/b&gt; detection keeps writing to the database." style="shape=note;size=14;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#854D0E;fontSize=11;fontColor=#292524;align=left;verticalAlign=top;spacingLeft=8;spacingRight=8;spacingTop=6;" parent="1" vertex="1">
+          <mxGeometry x="1050" y="620" width="400" height="325" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_26" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=1.0;exitY=0.5714;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="user" target="browser" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_27" value="HTTPS 443" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=classic;exitX=1.0;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="browser" target="proxy" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_28" value="HTTP&lt;br&gt;:8080" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=classic;exitX=1.0;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.4;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="proxy" target="erp" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_29" value="Images load directly through short-lived signed URLs (HTTPS)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;dashed=1;exitX=0.5;exitY=0.0;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="browser" target="storage" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="220" y="52" />
+              <mxPoint x="1175" y="52" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arch_30" value="HTTPS&lt;br&gt;signs URLs" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=classic;exitX=1.0;exitY=0.2;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="erp" target="storage" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_31" value="JDBC · TLS&lt;br&gt;session pooler" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=classic;exitX=1.0;exitY=0.6933;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="erp" target="pg" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_32" value="HTTPS" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;dashed=1;exitX=1.0;exitY=0.9067;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="erp" target="email" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="930" y="460" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arch_33" value="HTTPS&lt;br&gt;snapshots up,&lt;br&gt;enrol photos down" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=classic;exitX=0.0;exitY=0.0625;exitDx=0;exitDy=0;exitPerimeter=0;entryX=1.0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="sync" target="storage" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_34" value="psycopg · TLS&lt;br&gt;session pooler" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=classic;exitX=0.0;exitY=0.525;exitDx=0;exitDy=0;exitPerimeter=0;entryX=1.0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="sync" target="pg" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_35" value="RTSP" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=1.0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="gate" target="face" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_36" value="RTSP" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=1.0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="zone" target="yolo" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_37" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=1.0;entryY=0.2;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="face" target="event" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_38" value="vest crop" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=0.5;exitY=1.0;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="face" target="ocr" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_39" value="vest crop" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=0.5;exitY=0.0;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=1.0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="yolo" target="ocr" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_40" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=1.0;entryY=0.875;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="ocr" target="event" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_41" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=0.5;exitY=1.0;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0.0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="event" target="outbox" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_42" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=0.0;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=1.0;entryY=0.8125;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="outbox" target="sync" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_43" value="run.bat" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=0.5;exitY=0.0;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.602;entryY=1.0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="runner" target="det" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_44" value="git pull: outbound only, no open ports on the laptop" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;dashed=1;exitX=0.5;exitY=1.0;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=1.0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="runner" target="gitlab" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1795" y="965" />
+              <mxPoint x="100" y="965" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arch_45" value="push" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=1.0;exitY=0.5357;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="gitlab" target="test" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_46" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=1.0;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="test" target="scan" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_47" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=1.0;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="scan" target="build" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_48" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=1.0;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="build" target="deploy" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_49" value="push image" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=0.5;exitY=1.0;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.1525;entryY=0.0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="build" target="registry" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_50" value="pull image" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=0.7966;exitY=0.0;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.6522;entryY=1.0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="registry" target="render" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arch_51" value="deploy hook" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=0.4941;exitY=0.0;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.4609;entryY=1.0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="deploy" target="render" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram name="Deployment and CI-CD" id="dep">
+    <mxGraphModel dx="717" dy="755" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1700" pageHeight="800" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="dep_1" value="Deployment and CI/CD: one repository, two pipelines" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=18;fontColor=#292524;fontStyle=1;" parent="1" vertex="1">
+          <mxGeometry x="30" y="14" width="800" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="k1" value="GitLab shared runner" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#1D4ED8;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="900" y="20" width="170" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="k2" value="Your laptop, run by hand" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#166534;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="1085" y="20" width="170" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="k3" value="Running service" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#C2410C;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="1" vertex="1">
+          <mxGeometry x="1270" y="20" width="170" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="a" value="ERP · changes under erp/" style="rounded=1;arcSize=2;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#44403C;dashed=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontStyle=1;fontSize=12;fontColor=#292524;container=1;collapsible=0;" parent="1" vertex="1">
+          <mxGeometry x="30" y="70" width="1640" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="a1" value="&lt;b&gt;Test&lt;/b&gt;&lt;br&gt;mvn verify" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#1D4ED8;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="a" vertex="1">
+          <mxGeometry x="20" y="50" width="170" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="a2" value="&lt;b&gt;Scan&lt;/b&gt;&lt;br&gt;Semgrep on code&lt;br&gt;Trivy on dependencies" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#1D4ED8;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="a" vertex="1">
+          <mxGeometry x="240" y="50" width="190" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="a3" value="&lt;b&gt;Build image&lt;/b&gt;&lt;br&gt;multi-stage Dockerfile&lt;br&gt;tag = commit SHA" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#1D4ED8;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="a" vertex="1">
+          <mxGeometry x="480" y="50" width="190" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="a4" value="&lt;b&gt;GitLab Container Registry&lt;/b&gt;&lt;br&gt;private image" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#44403C;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="a" vertex="1">
+          <mxGeometry x="720" y="50" width="190" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="a5" value="&lt;b&gt;Deploy&lt;/b&gt;&lt;br&gt;curl Render deploy hook&lt;br&gt;with imgURL=...:SHA" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#1D4ED8;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="a" vertex="1">
+          <mxGeometry x="960" y="50" width="200" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="a6" value="&lt;b&gt;Render&lt;/b&gt;&lt;br&gt;pulls the image, Flyway migrates the schema, health check passes" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#C2410C;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="a" vertex="1">
+          <mxGeometry x="1210" y="50" width="230" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="dep_2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=1.0;exitY=0.4957;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.4957;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="a1" target="a2" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="dep_3" value="main only" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=1.0;exitY=0.4957;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.4957;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="a2" target="a3" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="dep_4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=1.0;exitY=0.4957;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.4957;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="a3" target="a4" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="dep_5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=1.0;exitY=0.4957;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.4957;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="a4" target="a5" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="dep_6" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=1.0;exitY=0.4957;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.4957;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="a5" target="a6" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="b" value="Detection service · changes under detection/ · CI only checks it, the laptop runs it" style="rounded=1;arcSize=2;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#44403C;dashed=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontStyle=1;fontSize=12;fontColor=#292524;container=1;collapsible=0;" parent="1" vertex="1">
+          <mxGeometry x="30" y="290" width="1640" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="b1" value="&lt;b&gt;Test&lt;/b&gt;&lt;br&gt;pytest on rules and sync,&lt;br&gt;no GPU needed" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#1D4ED8;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="b" vertex="1">
+          <mxGeometry x="20" y="50" width="170" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="b2" value="&lt;b&gt;Scan&lt;/b&gt;&lt;br&gt;Semgrep on code&lt;br&gt;Trivy on dependencies" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#1D4ED8;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="b" vertex="1">
+          <mxGeometry x="240" y="50" width="190" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="b3" value="&lt;b&gt;git pull, then run&lt;/b&gt;&lt;br&gt;run.bat (setup.bat installs once)&lt;br&gt;uses no CI minutes" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#166534;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="b" vertex="1">
+          <mxGeometry x="480" y="50" width="190" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="b4" value="&lt;b&gt;GPU on Windows&lt;/b&gt;&lt;br&gt;CUDA PyTorch, TensorRT engine built on this laptop" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#166534;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="b" vertex="1">
+          <mxGeometry x="720" y="50" width="190" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="b5" value="&lt;b&gt;Model weights&lt;/b&gt;&lt;br&gt;models/ folder, kept out of git" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#44403C;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="b" vertex="1">
+          <mxGeometry x="960" y="50" width="200" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="b6" value="&lt;b&gt;Detection service&lt;/b&gt;&lt;br&gt;runs while the laptop is on, then drains the outbox when back online" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#C2410C;fontSize=11;fontColor=#292524;align=center;verticalAlign=middle;spacingLeft=0;spacing=6;" parent="b" vertex="1">
+          <mxGeometry x="1210" y="50" width="230" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="dep_7" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=1.0;exitY=0.4957;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.4957;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="b1" target="b2" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="dep_8" value="by hand" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=1.0;exitY=0.4957;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.4957;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="b2" target="b3" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="dep_9" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=1.0;exitY=0.4957;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.4957;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="b3" target="b4" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="dep_10" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=1.0;exitY=0.4957;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.4957;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="b4" target="b5" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="dep_11" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=classic;strokeColor=#44403C;fontSize=10;fontColor=#292524;labelBackgroundColor=#FFFFFF;startArrow=none;exitX=1.0;exitY=0.4957;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0;entryY=0.4957;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" source="b5" target="b6" edge="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="dep_12" value="&lt;b&gt;Why the laptop isn&#39;t deployed by CI&lt;/b&gt;&lt;br&gt;It isn&#39;t always on, and it&#39;s the only machine with a GPU. A GitLab Runner would add setup without helping the demo. If you later get a fixed site machine, add a protected runner there." style="shape=note;size=14;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#854D0E;fontSize=11;fontColor=#292524;align=left;verticalAlign=top;spacingLeft=8;spacingRight=8;spacingTop=6;" parent="1" vertex="1">
+          <mxGeometry x="30" y="510" width="400" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="dep_13" value="&lt;b&gt;Where secrets live, never in the repository&lt;/b&gt;&lt;br&gt;GitLab CI variables (masked, protected): Render deploy hook, registry token.&lt;br&gt;Render environment: JDBC URL, ERP DB password, Supabase storage key, email API key.&lt;br&gt;Laptop .env file, listed in .gitignore: detection DB role, storage key." style="shape=note;size=14;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#854D0E;fontSize=11;fontColor=#292524;align=left;verticalAlign=top;spacingLeft=8;spacingRight=8;spacingTop=6;" parent="1" vertex="1">
+          <mxGeometry x="450" y="510" width="400" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="dep_14" value="&lt;b&gt;Schema changes&lt;/b&gt;&lt;br&gt;Only the ERP runs migrations (Flyway). Detection never alters tables. When a change affects both, add the new column first, deploy detection, then remove the old one." style="shape=note;size=14;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#854D0E;fontSize=11;fontColor=#292524;align=left;verticalAlign=top;spacingLeft=8;spacingRight=8;spacingTop=6;" parent="1" vertex="1">
+          <mxGeometry x="870" y="510" width="380" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="dep_15" value="&lt;b&gt;Demo-day backup&lt;/b&gt;&lt;br&gt;If Render is too slow, run the same ERP image on the laptop and expose it with a Cloudflare Tunnel: cloudflared tunnel --url http://localhost:8080. Nothing else changes, because the database and storage stay on Supabase." style="shape=note;size=14;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#854D0E;fontSize=11;fontColor=#292524;align=left;verticalAlign=top;spacingLeft=8;spacingRight=8;spacingTop=6;" parent="1" vertex="1">
+          <mxGeometry x="1270" y="510" width="400" height="130" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

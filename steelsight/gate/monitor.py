@@ -16,6 +16,7 @@ và ghi món còn thiếu vào ghi chú (check_in.note). Vi phạm thiếu mũ /
 riêng (TTS sau 3 giây), check-in không bao giờ bị chặn.
 """
 import os
+import threading
 import uuid
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
@@ -67,11 +68,37 @@ def foot_point(bbox: BBox, width: int, height: int) -> Point:
     return ((x1 + x2) / 2.0 / max(1, width), y2 / max(1, height))
 
 
+class RepeatBook:
+    """Sổ "đã qua cổng" DÙNG CHUNG mọi camera cổng: (worker_id, chiều) -> lần chốt cuối.
+
+    Hai camera nhìn cùng một cổng thấy cùng một người qua vạch -> chỉ camera chốt TRƯỚC
+    ghi check-in/out; camera kia bỏ qua trong GATE_REPEAT_SECONDS. Mỗi làn một camera
+    (người khác nhau) thì không ảnh hưởng gì.
+    """
+
+    def __init__(self):
+        self._t: Dict[Tuple[int, str], float] = {}
+        self._lock = threading.Lock()
+
+    def seen(self, uid: int, direction: str, now: float) -> bool:
+        """True nếu người này vừa qua cùng chiều gần đây; ngược lại ghi nhận và trả False."""
+        gap = float(config.GATE_REPEAT_SECONDS)
+        with self._lock:
+            last = self._t.get((uid, direction))
+            if last is not None and now - last < gap:
+                return True
+            self._t[(uid, direction)] = now
+            if len(self._t) > 5000:
+                self._t = {k: t for k, t in self._t.items() if now - t < gap}
+            return False
+
+
 class GateMonitor:
     """Một camera cổng. Gọi process() mỗi frame sau khi có identities / vest_info."""
 
     def __init__(self, cam_index: int, cam_name: str, camera_code: str, line: GateLine,
-                 links, outbox=None, bus=None, local_log=None, snapshot_dir: Optional[str] = None):
+                 links, outbox=None, bus=None, local_log=None, snapshot_dir: Optional[str] = None,
+                 repeats: Optional[RepeatBook] = None):
         self.cam = cam_index
         self.cam_name = cam_name
         self.camera_code = camera_code
@@ -83,7 +110,7 @@ class GateMonitor:
         self.snapshot_dir = snapshot_dir or config.ATTENDANCE_DIR
         self._tracks: Dict[int, dict] = {}
         self._pending: Dict[int, dict] = {}
-        self._last: Dict[Tuple[int, str], float] = {}
+        self.repeats = repeats or RepeatBook()   # truyền chung 1 sổ cho mọi camera cổng
 
     def reset(self):
         self._tracks.clear()
@@ -190,11 +217,7 @@ class GateMonitor:
         return self._commit_out(int(uid), p, now)
 
     def _repeat(self, uid: int, direction: str, now: float) -> bool:
-        last = self._last.get((uid, direction))
-        if last is not None and now - last < float(config.GATE_REPEAT_SECONDS):
-            return True
-        self._last[(uid, direction)] = now
-        return False
+        return self.repeats.seen(uid, direction, now)
 
     def _commit_in(self, uid: int, p: dict, now: float) -> Optional[dict]:
         if self._repeat(uid, "in", now):
@@ -246,7 +269,8 @@ class GateMonitor:
               "face_score": round(p["score"], 3) if p["face"] else None, "ts": ts,
               "snapshot_path": snap, "note": "nhận ra bằng mặt" if p["face"] else "nhận ra bằng số áo"}
         if self.outbox is not None:
-            self.outbox.put("gate_out", {"user_id": uid, "at": aware(ts).isoformat()},
+            self.outbox.put("gate_out", {"user_id": uid, "at": aware(ts).isoformat(),
+                                         "local_snapshot": snap},
                             lane="db", event_id=event_id)
         self._log(ev)
         return ev
@@ -271,7 +295,8 @@ class GateMonitor:
                 print(f"[Gate] ghi nhật ký cổng lỗi: {e}")
         if self.bus is not None:
             self.bus.push("gate", {**ev, "ts": ev["ts"].isoformat(),
-                                   "time": ev["ts"].strftime("%H:%M:%S")})
+                                   "time": ev["ts"].strftime("%H:%M:%S"),
+                                   "snapshot_url": _photo_url(ev.get("snapshot_path"))})
 
     def _system(self, msg: str):
         if self.bus is not None:
@@ -289,6 +314,15 @@ class GateMonitor:
             return path
         except Exception:
             return None
+
+
+def _photo_url(path: Optional[str]) -> Optional[str]:
+    """URL ảnh cắt khung người (YOLO) để màn hình cổng hiện ngay."""
+    try:
+        from steelsight.people.faceid import attendance_url
+        return attendance_url(path)
+    except Exception:
+        return None
 
 
 def _crop(frame, bbox: BBox):

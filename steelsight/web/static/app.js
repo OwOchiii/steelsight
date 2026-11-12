@@ -18,15 +18,26 @@ let camsBuilt = "";          // chữ ký danh sách cam đã dựng DOM
 let scanFound = [];
 
 // ---------------------------------------------------------------- tabs
-document.querySelectorAll(".tab").forEach((t) =>
+document.querySelectorAll(".tab[data-view]").forEach((t) =>
   t.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
+    document.querySelectorAll(".tab[data-view]").forEach((x) => x.classList.toggle("active", x === t));
     ["monitor", "workers", "history", "settings"].forEach((v) => ($("view-" + v).hidden = v !== t.dataset.view));
     if (t.dataset.view === "workers") { loadWorkers(); loadAttendance(); }
     if (t.dataset.view === "history") loadHistory();
     if (t.dataset.view === "settings") fillSettings();
   })
 );
+
+// Màn hình cổng: cửa sổ riêng (app desktop) hoặc tab riêng (trình duyệt).
+$("open-gate").addEventListener("click", async () => {
+  try {
+    const r = await (await fetch("/api/gate-window", { method: "POST" })).json();
+    if (r.ok) return;
+    window.open(r.path || "/gate?kiosk=1", "steelsight-gate");
+  } catch (_) {
+    window.open("/gate?kiosk=1", "steelsight-gate");
+  }
+});
 
 // ---------------------------------------------------------------- clock
 setInterval(() => {
@@ -557,6 +568,12 @@ function camSpecFromForm() {
   const name = $("cam-name").value.trim();
   if (camKind === "webcam") return { kind: "webcam", name, index: +$("cam-index").value || 0 };
   if (camKind === "url") return { kind: "url", name, url: $("cam-url").value.trim() };
+  if (camKind === "nvr") return {
+    kind: "nvr", name,
+    ip: $("nvr-ip").value.trim(), user: $("nvr-user").value.trim(),
+    password: $("nvr-pass").value, port: +$("nvr-port").value || 554,
+    channels: +$("nvr-channels").value || 8, stream: $("nvr-stream").value,
+  };
   return {
     kind: "ip", name,
     ip: $("cam-ip").value.trim(), user: $("cam-user").value.trim(),
@@ -619,8 +636,25 @@ async function loadCameraList() {
     }));
 }
 
+async function nvrChannels(spec) {
+  $("cam-add-status").textContent = "Đang dò các kênh của đầu ghi… (5–15 giây)";
+  const r = await (await fetch("/api/nvr/channels", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(spec) })).json();
+  return r.cameras || [];
+}
+
 $("cam-test").addEventListener("click", async () => {
   const spec = camSpecFromForm();
+  if (spec.kind === "nvr") {
+    $("cam-test").disabled = true;
+    try {
+      const cams = await nvrChannels(spec);
+      $("cam-add-status").textContent = cams.length
+        ? `✅ ${cams.length} kênh có hình: ${cams.map((c) => "CH" + c.channel).join(", ")}`
+        : "❌ Không kênh nào có hình — kiểm tra IP/tài khoản đầu ghi, hoặc bật RTSP trên NVR.";
+    } catch { $("cam-add-status").textContent = "❌ Lỗi kiểm tra."; }
+    finally { $("cam-test").disabled = false; }
+    return;
+  }
   $("cam-add-status").textContent = "Đang kiểm tra kết nối… (vài giây)";
   $("cam-test").disabled = true;
   try {
@@ -632,10 +666,15 @@ $("cam-test").addEventListener("click", async () => {
 
 $("cam-add").addEventListener("click", async () => {
   const spec = camSpecFromForm();
-  const r = await (await fetch("/api/cameras", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ add: [spec] }) })).json();
+  let add = [spec];
+  if (spec.kind === "nvr") {
+    add = await nvrChannels(spec);
+    if (!add.length) { $("cam-add-status").textContent = "❌ Không kênh nào có hình để thêm."; return; }
+  }
+  const r = await (await fetch("/api/cameras", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ add }) })).json();
   if (r.ok) {
     toast("Đã thêm camera — engine khởi động lại.", "ok");
-    ["cam-name", "cam-ip", "cam-pass", "cam-url"].forEach((id) => ($(id).value = ""));
+    ["cam-name", "cam-ip", "cam-pass", "cam-url", "nvr-pass"].forEach((id) => ($(id).value = ""));
     $("cam-add-status").textContent = "";
     camsBuilt = "";
     loadCameraList();

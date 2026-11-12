@@ -24,6 +24,20 @@ async def api_scan(body: dict):
     return {"cameras": cams}
 
 
+@router.post("/api/nvr/channels")
+async def api_nvr_channels(body: dict):
+    """Dò các kênh có hình của đầu ghi Hikvision: {ip, user, password, port?, channels?, stream?}."""
+    ip = str(body.get("ip") or "").strip()
+    if not ip:
+        return JSONResponse({"ok": False, "error": "Thiếu IP đầu ghi."}, status_code=400)
+    cams = await asyncio.to_thread(
+        discovery.discover_nvr_channels, ip,
+        str(body.get("user") or config.IP_CAMERA_USER), str(body.get("password") or ""),
+        int(body.get("port") or config.IP_CAMERA_RTSP_PORT), int(body.get("channels") or 8),
+        str(body.get("stream") or "main"), 6.0, str(body.get("name") or ""))
+    return {"ok": True, "cameras": cams}
+
+
 def _normalize_camera(spec: dict) -> Optional[dict]:
     """
     Chuẩn hoá 1 khai báo camera của khách thành {name, id, source}:

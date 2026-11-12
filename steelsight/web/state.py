@@ -13,7 +13,8 @@ from steelsight.vision.detector import Detector
 from steelsight.engine import Engine, EventBus
 from steelsight.erp.mapping import BurstCounter, violation_rows
 from steelsight.people.faceid import FaceService
-from steelsight.gate.monitor import GateLine, GateMonitor
+from steelsight.gate.board import GateBoard
+from steelsight.gate.monitor import GateLine, GateMonitor, RepeatBook
 from steelsight.people.identity import ErpGallery, LinkBook
 from steelsight.licensing.online import LicenseClient
 from steelsight.records.maintenance import Maintenance
@@ -37,9 +38,11 @@ class AppState:
         # Danh tính + đồng bộ ERP (Supabase): gallery khuôn mặt, liên kết áo, outbox.
         self.gallery = ErpGallery()
         self.links = LinkBook()
+        self._gate_repeats = RepeatBook()   # sổ qua cổng dùng chung mọi camera cổng
         self.outbox = Outbox()
         self.erp_out = SyncGate(self.outbox)     # chỉ ghi khi bật đồng bộ ERP
         self.reference = ErpReference()
+        self.gate_board = GateBoard()            # màn hình cổng: đọc check_in hôm nay
         self.face = FaceService(self.gallery, self.bus)
         self.speaker = Speaker()                 # TTS tiếng Việt trên loa máy chủ
         self.vest = VestService(self.links, self.bus)   # OCR số áo + tra liên kết áo
@@ -105,6 +108,7 @@ class AppState:
         self.face.stop()
         self.vest.stop()
         self.erp.stop()
+        self.gate_board.close()
         self.speaker.stop()
         for c in (self.reporter, self.license, self.maintenance, self.notifier, self.daily_report):
             try:
@@ -134,6 +138,7 @@ class AppState:
     def _start_engine(self):
         with self._lock:
             self._stop_engine_locked()
+            self._gate_repeats = RepeatBook()   # mọi camera cổng dùng chung -> không check-in trùng
             self.engine = Engine(self.cameras, self.detector, self.storage, self.bus, face=self.face,
                                  vest=self.vest, speaker=self.speaker,
                                  gate_factory=self._make_gate, on_violation=self._to_erp)
@@ -153,7 +158,7 @@ class AppState:
             return None
         g = GateMonitor(i, cam.get("name", f"Camera {i + 1}"), cam.get("code") or "", line,
                         self.links, outbox=self.erp_out, bus=self.bus,
-                        local_log=self.storage.log_gate)
+                        local_log=self.storage.log_gate, repeats=self._gate_repeats)
         g.name_of = self.gallery.name_of
         return g
 

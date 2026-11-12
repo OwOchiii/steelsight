@@ -12,7 +12,8 @@ from fastapi.staticfiles import StaticFiles
 from steelsight.core import config
 from steelsight.web import access
 from steelsight.web.deps import current_user
-from steelsight.web.routes import account, live, settings, violations, erp, cameras, reports, workers
+from steelsight.web.routes import (account, live, settings, violations, erp, cameras, reports,
+                                   workers, gate_board)
 from steelsight.web.state import state
 
 app = FastAPI(title="SteelSight AI v3")
@@ -28,6 +29,7 @@ app.include_router(erp.router)
 app.include_router(cameras.router)
 app.include_router(reports.router)
 app.include_router(workers.router)
+app.include_router(gate_board.router)
 
 
 # ---------------------------------------------------------------------- auth gate
@@ -60,7 +62,8 @@ async def auth_guard(request: Request, call_next):
     # Khoá phiên chạy: luôn bật, kể cả bản demo.
     launch = request.query_params.get(access.QUERY_PARAM)
     if access.is_valid(launch):
-        resp = RedirectResponse("/", status_code=303)
+        resp = RedirectResponse(access.safe_next(request.query_params.get(access.NEXT_PARAM)),
+                                status_code=303)
         resp.set_cookie(access.COOKIE_NAME, launch, httponly=True, samesite="strict", path="/")
         return resp
     if not access.is_valid(request.cookies.get(access.COOKIE_NAME)):

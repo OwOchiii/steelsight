@@ -33,13 +33,51 @@ def _free_loopback_port() -> int:
         s.close()
 
 
+class _GateWindow:
+    """Cửa sổ màn hình cổng cho công nhân: màn hình phụ (toàn màn hình) nếu có, chỉ 1 cửa sổ."""
+
+    def __init__(self, webview, url: str):
+        self.webview = webview
+        self.url = url
+        self.win = None
+        self._lock = threading.Lock()
+
+    def open(self):
+        with self._lock:
+            if self.win is not None:
+                try:
+                    self.win.restore()
+                    self.win.show()
+                    return
+                except Exception:
+                    self.win = None
+            screens = list(getattr(self.webview, "screens", None) or [])
+            second = screens[1] if len(screens) > 1 else None
+            kw = {"screen": second, "fullscreen": True} if second else \
+                {"width": 1280, "height": 800, "min_size": (900, 600)}
+            self.win = self.webview.create_window("SteelSight — Màn hình cổng", self.url, **kw)
+            self.win.events.closed += self._closed
+
+    def _closed(self):
+        with self._lock:
+            self.win = None
+
+    def close(self):
+        w = self.win
+        if w is not None:
+            try:
+                w.destroy()
+            except Exception:
+                pass
+
+
 def main():
     import cv2
     from steelsight.core import config
     cv2.setNumThreads(max(1, int(config.OPENCV_NUM_THREADS)))
 
     import uvicorn
-    from steelsight.web import access
+    from steelsight.web import access, windows
     from steelsight.web.app import app
 
     port = _free_loopback_port()
@@ -65,10 +103,15 @@ def main():
                 break
             time.sleep(0.05)
         try:
-            webview.create_window(
+            base = f"http://127.0.0.1:{port}"
+            main_win = webview.create_window(
                 "SteelSight AI — Giám sát an toàn lao động",
                 url, width=1480, height=900, min_size=(1100, 700))
-            webview.start()           # chặn tới khi đóng cửa sổ
+            gate = _GateWindow(webview, access.launch_url(base, windows.GATE_PATH))
+            windows.register(gate.open)
+            # Đóng cửa sổ chính = thoát app, kể cả khi màn hình cổng còn mở.
+            main_win.events.closed += gate.close
+            webview.start()           # chặn tới khi đóng hết cửa sổ
             server.should_exit = True
             time.sleep(0.5)
             return 0

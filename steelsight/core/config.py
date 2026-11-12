@@ -6,6 +6,7 @@ Ghi đè bằng data/settings.json (chỉ các khoá trong _OVERRIDABLE).
 import json
 import os
 import sys
+from typing import Optional
 
 # Tắt auto-install của ultralytics: tránh nó tự `pip install onnxruntime` (đè mất
 # onnxruntime-directml trên máy AMD) và tránh gọi pip trong bản .exe đóng gói.
@@ -168,6 +169,12 @@ SYNC_RETRY_MAX_SECONDS = 60.0      # lỗi tạm thời: thử lại với backo
 REFERENCE_REFRESH_SECONDS = 300.0  # nạp lại camera / áo / gallery khuôn mặt / liên kết áo
 CLOSE_STALE_INTERVAL_SECONDS = 600.0   # gọi close_stale_check_ins() theo chu kỳ
 ENROLL_POLL_SECONDS = 30.0         # quét face_embedding PENDING
+# CSDL ERP cho đồng bộ (ghi check-in / vi phạm) VÀ màn hình cổng (/gate). Dùng STEELSIGHT_DB_URL
+# nếu có; không thì dùng chung login của ERP: DB_URL (dạng JDBC) + DB_USERNAME + DB_PASSWORD.
+BOARD_JDBC_URL = ""                # .env DB_URL: jdbc:postgresql://<pooler>:5432/postgres?sslmode=require
+BOARD_DB_USER = ""                 # .env DB_USERNAME
+BOARD_DB_PASSWORD = ""             # .env DB_PASSWORD
+GATE_BOARD_REFRESH_SECONDS = 2.0   # đọc lại Supabase tối đa 1 lần / ngần này giây
 ALERT_TIMEOUT_SECONDS = 90.0       # ERP trên Render có thể đang ngủ -> cho thời gian thức dậy
 
 # ---- Cổng ra vào (camera vai trò "gate") ----
@@ -193,7 +200,9 @@ TTS_REPEAT_GAP_SECONDS = 8.0       # cùng một câu: không đọc lặp trong
 # "Cài đặt > Camera". Không nhúng sẵn mật khẩu của nhà cung cấp vào bản giao khách.
 IP_CAMERA_USER = "admin"
 IP_CAMERA_PASSWORD = ""
-IP_CAMERA_RTSP_PATH = "/Streaming/Channels/102"
+# 101 = luồng CHÍNH (2560x1440 trên DS-2CD1x41G2). Khuôn mặt + số áo được cắt từ frame
+# gốc, nên luồng phụ 102 (~640x360) làm tầm nhận diện giảm ~4 lần.
+IP_CAMERA_RTSP_PATH = "/Streaming/Channels/101"
 IP_CAMERA_RTSP_PORT = 554
 WEBCAM_INDEX = 0
 
@@ -402,6 +411,10 @@ _SECRET_ENV = {
     "SUPABASE_SERVICE_KEY": "SUPABASE_SERVICE_KEY",
     "STEELSIGHT_ERP_URL": "ERP_API_URL",
     "STEELSIGHT_DETECTION_API_KEY": "DETECTION_API_KEY",
+    "SUPABASE_FACE_BUCKET": "FACE_PHOTO_BUCKET",
+    "DB_URL": "BOARD_JDBC_URL",
+    "DB_USERNAME": "BOARD_DB_USER",
+    "DB_PASSWORD": "BOARD_DB_PASSWORD",
 }
 
 
@@ -438,7 +451,25 @@ def load_secrets():
 
 def erp_configured() -> bool:
     """Đủ cấu hình để đồng bộ CSDL ERP (Storage + API là tuỳ chọn, xem erp_storage_ready...)."""
-    return bool(ERP_SYNC_ENABLED and ERP_DB_URL)
+    return bool(ERP_SYNC_ENABLED and erp_db_params())
+
+
+def erp_db_params() -> Optional[dict]:
+    """Tham số psycopg.connect tới CSDL ERP (đồng bộ + màn hình cổng); None nếu chưa cấu hình."""
+    if ERP_DB_URL:
+        return {"conninfo": ERP_DB_URL}
+    url = (BOARD_JDBC_URL or "").strip()
+    if not url:
+        return None
+    if url.startswith("jdbc:"):
+        url = url[len("jdbc:"):]
+    params = {"conninfo": url}
+    # Truyền riêng user / password -> không phải mã hoá ký tự đặc biệt vào URL.
+    if BOARD_DB_USER:
+        params["user"] = BOARD_DB_USER
+    if BOARD_DB_PASSWORD:
+        params["password"] = BOARD_DB_PASSWORD
+    return params
 
 
 def erp_storage_ready() -> bool:
@@ -501,7 +532,7 @@ def public_settings() -> dict:
         "tts_enabled": TTS_ENABLED,
         # Đồng bộ ERP (KHÔNG trả chuỗi kết nối / khoá — chỉ báo đã đặt hay chưa)
         "erp_sync_enabled": ERP_SYNC_ENABLED,
-        "erp_db_set": bool(ERP_DB_URL),
+        "erp_db_set": bool(erp_db_params()),
         "erp_storage_set": bool(SUPABASE_URL and SUPABASE_SERVICE_KEY),
         "erp_api_set": bool(ERP_API_URL and DETECTION_API_KEY),
         "site_time_zone": SITE_TIME_ZONE,

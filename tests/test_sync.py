@@ -177,3 +177,60 @@ def test_reference_refresh_loads_gallery_and_links_only_when_outbox_is_empty(erp
     assert erp.ref.has_camera("CAM-GATE") and erp.ref.vest("12")["id"] == 42
     assert got["gallery"][0][0] == 7 and len(got["gallery"][0][2]) == 512
     assert "links" not in got                     # pending gate event: ERP links are stale
+
+
+def test_gate_out_uploads_the_checkout_photo_to_a_fixed_path(erp, tmp_path, monkeypatch):
+    photo = tmp_path / "out.jpg"
+    photo.write_bytes(b"jpg")
+    uploads = []
+    monkeypatch.setattr(erp, "_upload", lambda local, obj: uploads.append((local, obj)))
+
+    def script(sql, params):
+        if sql == sync.SQL_CHECK_OUT:
+            return ([(314,)], 1)                   # RETURNING id of the closed visit
+        return (None, 1)
+    conn = FakeConn(script)
+    erp.apply(conn, {"kind": "gate_out", "event_id": "o2", "payload": {
+        "user_id": 7, "at": "2026-11-06T11:30:00+07:00", "local_snapshot": str(photo)}})
+    assert uploads == [(str(photo), "check-outs/2026-11-06/314.jpg")]
+    assert conn.commits == 1
+
+
+def test_gate_out_without_an_open_visit_uploads_nothing(erp, monkeypatch):
+    monkeypatch.setattr(erp, "_upload", lambda *a: pytest.fail("no visit, no photo"))
+    erp.apply(FakeConn(lambda sql, params: ([], 0)), {"kind": "gate_out", "event_id": "o3",
+              "payload": {"user_id": 7, "at": "2026-11-06T11:30:00+07:00", "local_snapshot": "x.jpg"}})
+
+
+def test_rejected_checkout_photo_still_checks_out(erp, monkeypatch):
+    def boom(local, obj):
+        raise PermanentError("HTTP 400")
+    monkeypatch.setattr(erp, "_upload", boom)
+
+    def script(sql, params):
+        return ([(5,)], 1) if sql == sync.SQL_CHECK_OUT else (None, 1)
+    conn = FakeConn(script)
+    erp.apply(conn, {"kind": "gate_out", "event_id": "o4", "payload": {
+        "user_id": 7, "at": "2026-11-06T11:30:00+07:00", "local_snapshot": "x.jpg"}})
+    assert conn.commits == 1
+
+
+def test_upload_creates_the_snapshot_bucket_once(erp, cfg, tmp_path, monkeypatch):
+    cfg(SUPABASE_URL="https://ref.supabase.co", SUPABASE_SERVICE_KEY="k",
+        SNAPSHOT_BUCKET="detection-snapshots")
+    photo = tmp_path / "a.jpg"
+    photo.write_bytes(b"jpg")
+    calls = []
+
+    def fake_http(req, timeout):
+        calls.append((req.get_method(), req.full_url))
+        if req.get_method() == "GET":
+            return 400, b'{"error":"Bucket not found"}'
+        return 200, b"{}"
+    monkeypatch.setattr(sync, "_http", fake_http)
+    erp._upload(str(photo), "check-ins/2026-11-06/e1.jpg")
+    erp._upload(str(photo), "check-ins/2026-11-06/e2.jpg")
+    assert calls[:2] == [("GET", "https://ref.supabase.co/storage/v1/bucket/detection-snapshots"),
+                         ("POST", "https://ref.supabase.co/storage/v1/bucket")]
+    assert [m for m, _ in calls].count("GET") == 1
+    assert calls[-1][1].endswith("/storage/v1/object/detection-snapshots/check-ins/2026-11-06/e2.jpg")

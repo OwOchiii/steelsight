@@ -74,6 +74,22 @@ class StorageClient:
         return urllib.request.Request(f"{self.base}/storage/v1/object/{path}", data=data,
                                       method=method, headers=h)
 
+    def ensure_bucket(self, bucket: str):
+        """Tạo bucket PRIVATE nếu chưa có (ERP chỉ hướng dẫn tạo ticket-photos và face-photos)."""
+        h = {"Authorization": f"Bearer {self.key}", "apikey": self.key}
+        name = urllib.parse.quote(bucket, safe="")
+        status, body = _http(urllib.request.Request(
+            f"{self.base}/storage/v1/bucket/{name}", headers=h), timeout=15)
+        if 200 <= status < 300:
+            return
+        data = json.dumps({"id": bucket, "name": bucket, "public": False}).encode("utf-8")
+        status, body = _http(urllib.request.Request(
+            f"{self.base}/storage/v1/bucket", data=data, method="POST",
+            headers={**h, "Content-Type": "application/json"}), timeout=15)
+        if status == 409 or b"already exists" in body.lower() or b"duplicate" in body.lower():
+            return
+        _classify(status, body, f"Storage tạo bucket {bucket}")
+
     def upload(self, bucket: str, obj: str, local_path: str):
         with open(local_path, "rb") as f:
             data = f.read()
@@ -176,6 +192,7 @@ SQL_CHECK_OUT = """
 UPDATE check_in
 SET check_out_at = GREATEST(%(at)s::timestamptz, check_in_at + interval '1 second')
 WHERE user_id = %(user_id)s AND check_out_at IS NULL AND check_in_at <= %(at)s::timestamptz
+RETURNING id
 """
 
 SQL_UNLINK = """
@@ -209,6 +226,11 @@ SQL_FACE_FAILED = """
 UPDATE face_embedding SET status = 'FAILED', error_message = %s
 WHERE id = %s AND status = 'PENDING' AND source_file_path = %s
 """
+
+def checkout_object(at_iso: str, check_in_id) -> str:
+    """Đường dẫn ảnh check-out trong bucket: check-outs/<YYYY-MM-DD giờ site>/<check_in.id>.jpg."""
+    return f"check-outs/{str(at_iso)[:10]}/{int(check_in_id)}.jpg"
+
 
 SHIFT_EARLY = "2 hours"     # vào sớm tối đa ngần này trước giờ bắt đầu ca vẫn gắn vào ca đó
 
@@ -253,6 +275,7 @@ class ErpSync:
         self._threads: List[threading.Thread] = []
         self._due = {"ref": 0.0, "stale": 0.0, "enroll": 0.0}
         self._retry_delay = 1.0
+        self._buckets_ok: set = set()    # bucket đã kiểm tra / tạo trong lần chạy này
         self.state = "off"               # off | connecting | online | offline
         self.last_error = ""
         self.api_error = ""
@@ -300,8 +323,9 @@ class ErpSync:
             return self._conn
         import psycopg
         self.state = "connecting"
-        self._conn = psycopg.connect(config.ERP_DB_URL, connect_timeout=10,
-                                     application_name="steelsight-detection")
+        params = dict(config.erp_db_params() or {})
+        self._conn = psycopg.connect(params.pop("conninfo", ""), connect_timeout=10,
+                                     application_name="steelsight-detection", **params)
         self.state = "online"
         return self._conn
 
@@ -396,8 +420,12 @@ class ErpSync:
             return
         if not config.erp_storage_ready():
             return          # chưa cấu hình Storage: vẫn ghi dòng, ảnh sẽ thiếu bên ERP
-        StorageClient(config.SUPABASE_URL, config.SUPABASE_SERVICE_KEY).upload(
-            config.SNAPSHOT_BUCKET, obj, local_path)
+        client = StorageClient(config.SUPABASE_URL, config.SUPABASE_SERVICE_KEY)
+        bucket = config.SNAPSHOT_BUCKET
+        if bucket not in self._buckets_ok:
+            client.ensure_bucket(bucket)
+            self._buckets_ok.add(bucket)
+        client.upload(bucket, obj, local_path)
 
     def _exists(self, conn, table: str, eid: str) -> bool:
         with conn.cursor() as cur:
@@ -452,7 +480,17 @@ class ErpSync:
         params = {"at": p["at"], "user_id": int(p["user_id"])}
         with conn.cursor() as cur:
             cur.execute(SQL_CHECK_OUT, params)
+            closed = cur.fetchall() or []
             cur.execute(SQL_UNLINK, params)
+        # Ảnh check-out: check_in không có cột cho ảnh này -> chỉ tải lên Storage tại đường dẫn
+        # cố định check-outs/<ngày>/<check_in.id>.jpg để ERP tìm được sau. Ảnh lỗi (bị từ chối)
+        # không được làm mất lượt ra; lỗi mạng thì thử lại cả sự kiện.
+        if closed and p.get("local_snapshot"):
+            obj = checkout_object(p["at"], closed[0][0])
+            try:
+                self._upload(p["local_snapshot"], obj)
+            except PermanentError as e:
+                print(f"[ERP] ảnh check-out {obj} không tải lên được: {e}")
 
     # ------------------------------------------------------------------ định kỳ
     def _timers(self, conn):

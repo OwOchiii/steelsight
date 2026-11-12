@@ -91,6 +91,7 @@ def test_leaving_by_vest_number_on_the_back_checks_out_and_unlinks(gate):
     assert [e["direction"] for e in events] == ["out"]
     assert events[0]["user_id"] == 7 and events[0]["vest_code"] == "12"
     assert out.items[-1][0] == "gate_out" and out.items[-1][1]["user_id"] == 7
+    assert "local_snapshot" in out.items[-1][1]
     assert links.worker_for("12") is None
 
 
@@ -176,3 +177,34 @@ def test_helmet_in_hand_does_not_count_as_worn(cfg):
     vest = Detection(2, "Vest", 0.9, (120, 250, 280, 450))
     assert associate_ppe([in_hand, vest], [person]) == {1: {"vest": 0.9}}
     assert associate_ppe([on_head, vest], [person]) == {1: {"helmet": 0.9, "vest": 0.9}}
+
+
+def test_two_gate_cameras_on_one_door_check_in_once(engine, cfg):
+    """Both gate cameras see the same worker cross: only the first one to commit records it."""
+    from steelsight.gate.monitor import RepeatBook
+    cfg(GATE_LINE_MARGIN=0.02, GATE_IDENTIFY_SECONDS=8.0, GATE_REPEAT_SECONDS=30.0, GATE_REQUIRE_PPE=False)
+    line = GateLine((0.5, 0.0), (0.5, 1.0), inside=(0.8, 0.5))
+    links, out, log, book = LinkBook(engine), FakeOutbox(), [], RepeatBook()
+    cams = [GateMonitor(i, f"Cổng {i}", f"CAM-G{i}", line, links, outbox=out,
+                        local_log=log.append, repeats=book) for i in (1, 2)]
+    for g in cams:
+        g.name_of = lambda wid: {"7": "W007", "9": "W009"}.get(wid)
+    first = walk(cams[0], [200, 300, 450, 600, 700], face="7", vest="012")
+    second = walk(cams[1], [200, 300, 450, 600, 700], face="7", vest="012", t0=0.5)
+    assert [e["direction"] for e in first] == ["in"]
+    assert second == []
+    # A different worker in the other lane still checks in.
+    other = walk(cams[1], [200, 300, 450, 600, 700], pid=2, face="9", vest="015", t0=1.0)
+    assert [e["direction"] for e in other] == ["in"]
+
+
+def test_separate_books_do_not_share(engine, cfg):
+    """Without a shared book each camera keeps its own memory (old behaviour)."""
+    cfg(GATE_LINE_MARGIN=0.02, GATE_IDENTIFY_SECONDS=8.0, GATE_REPEAT_SECONDS=30.0, GATE_REQUIRE_PPE=False)
+    line = GateLine((0.5, 0.0), (0.5, 1.0), inside=(0.8, 0.5))
+    links, out = LinkBook(engine), FakeOutbox()
+    cams = [GateMonitor(i, f"Cổng {i}", f"CAM-G{i}", line, links, outbox=out) for i in (1, 2)]
+    for g in cams:
+        g.name_of = lambda wid: {"7": "W007", "9": "W009"}.get(wid)
+    assert walk(cams[0], [200, 300, 450, 600, 700], face="7", vest="012")
+    assert walk(cams[1], [200, 300, 450, 600, 700], face="7", vest="012", t0=0.5)

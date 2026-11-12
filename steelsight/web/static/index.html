@@ -23,6 +23,7 @@
     <button class="tab" data-view="workers">Công nhân &amp; Cổng</button>
     <button class="tab" data-view="history">Lịch sử</button>
     <button class="tab" data-view="settings">Cài đặt</button>
+    <button class="tab" id="open-gate" title="Mở cửa sổ riêng cho công nhân xem đã vào / ra thành công chưa">Màn hình cổng ↗</button>
   </nav>
 
   <div class="top-right">
@@ -215,7 +216,8 @@
     <h3>🔗 Đồng bộ ERP Steelsight (Supabase)</h3>
     <p class="muted">Ghi chấm công, gắn / huỷ áo, vi phạm và cảnh báo HSE lên ERP. Chuỗi kết nối và
       khoá đặt trong file <code>.env</code> cạnh app (không lưu ở đây):
-      <code>STEELSIGHT_DB_URL</code>, <code>SUPABASE_URL</code>, <code>SUPABASE_SERVICE_KEY</code>,
+      <code>DB_URL</code> + <code>DB_USERNAME</code> + <code>DB_PASSWORD</code> (login của ERP;
+      hoặc <code>STEELSIGHT_DB_URL</code>), <code>SUPABASE_URL</code>, <code>SUPABASE_SERVICE_KEY</code>,
       <code>STEELSIGHT_ERP_URL</code>, <code>STEELSIGHT_DETECTION_API_KEY</code>.</p>
     <label class="row"><span><b>Bật đồng bộ ERP</b></span>
       <input type="checkbox" id="sw-erp" class="switch"></label>
@@ -244,6 +246,7 @@
       <label class="row"><span>Loại nguồn</span>
         <div class="seg" id="cam-kind">
           <button data-v="ip" class="on">Camera IP</button>
+          <button data-v="nvr">Đầu ghi NVR</button>
           <button data-v="url">Địa chỉ RTSP</button>
           <button data-v="webcam">Webcam</button>
         </div>
@@ -256,8 +259,25 @@
           <label>User<input id="cam-user" value="admin"></label>
           <label>Mật khẩu<input id="cam-pass" type="password"></label>
           <label>Port<input id="cam-port" value="554"></label>
-          <label class="col-2">Đường dẫn (RTSP path)<input id="cam-path" value="/Streaming/Channels/102"></label>
+          <label class="col-2">Đường dẫn (RTSP path)<input id="cam-path" value="/Streaming/Channels/101"></label>
         </div>
+      </div>
+
+      <div class="cam-fields" data-kind="nvr" hidden>
+        <div class="scan-grid">
+          <label>IP đầu ghi<input id="nvr-ip" placeholder="192.168.1.100"></label>
+          <label>User<input id="nvr-user" value="admin"></label>
+          <label>Mật khẩu<input id="nvr-pass" type="password"></label>
+          <label>Port<input id="nvr-port" value="554"></label>
+          <label>Số kênh<input id="nvr-channels" type="number" value="8" min="1" max="64" class="num"></label>
+          <label>Luồng
+            <select id="nvr-stream" class="select">
+              <option value="main" selected>Chính (nét, nhận diện xa)</option>
+              <option value="sub">Phụ (nhẹ, gần)</option>
+            </select>
+          </label>
+        </div>
+        <p class="muted">Lấy hình mọi camera qua đầu ghi Hikvision (vd DS-7108NI). "Kiểm tra" liệt kê kênh có hình; "Thêm" thêm hết các kênh đó.</p>
       </div>
 
       <div class="cam-fields" data-kind="url" hidden>
@@ -282,7 +302,7 @@
       <label>User<input id="scan-user" value=""></label>
       <label>Mật khẩu<input id="scan-pass" type="password" value=""></label>
       <label>Port<input id="scan-port" value="554"></label>
-      <label>Đường dẫn<input id="scan-path" value="/Streaming/Channels/102"></label>
+      <label>Đường dẫn<input id="scan-path" value="/Streaming/Channels/101"></label>
     </div>
     <div class="row-btns">
       <button class="btn btn-primary" id="scan-run">Quét mạng LAN</button>

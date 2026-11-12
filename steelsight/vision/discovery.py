@@ -150,6 +150,54 @@ def build_rtsp_url(ip: str, user: str, password: str, path: str, port: int = 554
     return f"rtsp://{cred}{ip}:{port}{path}"
 
 
+def hikvision_path(channel: int, stream: str = "main") -> str:
+    """Đường dẫn RTSP Hikvision: kênh N, luồng chính (N01) hoặc luồng phụ (N02).
+
+    Dùng được cho cả camera (luôn là kênh 1) lẫn đầu ghi NVR (kênh 1..8 của DS-7108).
+    Luồng phụ của camera 4MP G2 chỉ ~640x360 -> quá nhỏ cho khuôn mặt / số áo ở xa.
+    """
+    ch = max(1, int(channel))
+    return f"/Streaming/Channels/{ch}0{2 if str(stream).lower() == 'sub' else 1}"
+
+
+def discover_nvr_channels(
+    ip: str,
+    user: str,
+    password: str,
+    port: int = 554,
+    max_channels: int = 8,
+    stream: str = "main",
+    timeout: float = 6.0,
+    name_prefix: str = "",
+) -> List[dict]:
+    """Thử mở từng kênh của đầu ghi Hikvision (vd DS-7108NI) qua RTSP của NVR.
+
+    Trả về các kênh có hình (đã probe), mỗi kênh là 1 cam dict {name, id, source, ip, channel}.
+    Kênh trống / camera mất kết nối trên NVR sẽ không có trong danh sách.
+    """
+    ip = ip.strip()
+    if not ip or not _tcp_open(ip, port, 1.0):
+        return []
+    last = ip.split(".")[-1]
+    prefix = name_prefix.strip() or f"NVR {last}"
+    channels = list(range(1, max(1, min(int(max_channels), 64)) + 1))
+
+    def try_ch(ch):
+        url = build_rtsp_url(ip, user, password, hikvision_path(ch, stream), port)
+        if probe_source(url, timeout=timeout):
+            return {"name": f"{prefix} CH{ch}", "id": f"CAM-NVR{last}-CH{ch}",
+                    "source": url, "ip": ip, "channel": ch}
+        return None
+
+    found = []
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(channels))) as ex:
+            found = [r for r in ex.map(try_ch, channels) if r]
+    except Exception:
+        pass
+    return found
+
+
 def quick_reachable(source: Union[int, str], timeout: float = 0.6) -> bool:
     """
     Kiểm tra NHANH nguồn có khả năng kết nối không (không mở stream).

@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SteelSight — Màn hình cổng</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<style>
+  body { overflow: hidden; }
+  .gb { display: grid; grid-template-rows: auto auto 1fr; height: 100vh; gap: 14px; padding: 14px 18px; }
+  .gb-head { display: flex; align-items: center; gap: 18px; }
+  .gb-head .brand img { width: 40px; height: 40px; background: #fff; border-radius: 10px; padding: 3px; }
+  .gb-title { font-size: 20px; font-weight: 700; }
+  .gb-sub { font-size: 13px; color: var(--dim); }
+  .gb-clock { margin-left: auto; text-align: right; }
+  .gb-time { font-size: 44px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
+  .gb-date { font-size: 16px; color: var(--dim); margin-top: 4px; text-transform: capitalize; }
+  .gb-actions { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+  .gb-back { color: var(--dim); font-size: 12px; text-decoration: none; }
+  .gb-back:hover { color: var(--text); }
+
+  .gb-banner { display: flex; align-items: center; gap: 16px; padding: 14px 20px; border-radius: var(--radius);
+               border: 1px solid var(--border); background: var(--card); min-height: 74px; }
+  .gb-banner .ic { font-size: 30px; width: 40px; text-align: center; }
+  .gb-banner .photo { width: 64px; height: 84px; object-fit: cover; border-radius: 10px;
+                      border: 2px solid var(--border); background: #000; flex: none; }
+  .gb-banner .msg { font-size: 22px; font-weight: 700; }
+  .gb-banner .det { font-size: 14px; color: var(--dim); margin-top: 2px; }
+  .gb-banner.idle .msg { font-weight: 600; color: var(--dim); font-size: 18px; }
+  .gb-banner.pending { border-color: var(--warn); background: rgba(245, 158, 11, .10); }
+  .gb-banner.ok { border-color: var(--ok); background: rgba(34, 197, 94, .12); }
+  .gb-banner.fail { border-color: var(--danger); background: var(--danger-soft); }
+
+  .gb-main { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 14px; min-height: 0; }
+  .gb-cam { position: relative; background: #000; border-radius: var(--radius); border: 1px solid var(--border);
+            overflow: hidden; display: grid; place-items: center; min-height: 0; }
+  .gb-cam img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .gb-cam .placeholder { color: var(--dim); font-size: 15px; padding: 20px; text-align: center; }
+  .gb-cam .tag { position: absolute; top: 12px; padding: 4px 10px; border-radius: 8px; font-size: 13px;
+                 font-weight: 600; background: rgba(0, 0, 0, .6); }
+  .gb-cam .tag-live { left: 12px; color: var(--danger); }
+  .gb-cam .tag-name { left: 84px; color: #fff; }
+  .gb-cam select { position: absolute; top: 10px; right: 12px; }
+
+  .gb-list { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border);
+             border-radius: var(--radius); min-height: 0; overflow: hidden; }
+  .gb-list-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px;
+                  border-bottom: 1px solid var(--border); gap: 10px; }
+  .gb-list-head h2 { font-size: 16px; }
+  .gb-counts { font-size: 13px; color: var(--dim); }
+  .gb-counts b { color: var(--text); }
+  .gb-table-wrap { overflow: auto; flex: 1; }
+  .gb-table { width: 100%; border-collapse: collapse; font-size: 16px; }
+  .gb-table th { position: sticky; top: 0; background: var(--card-2); color: var(--dim); font-size: 12px;
+                 text-transform: uppercase; letter-spacing: .5px; text-align: left; padding: 10px 14px; }
+  .gb-table td { padding: 11px 14px; border-top: 1px solid var(--border); }
+  .gb-table td.no { color: var(--dim); width: 56px; font-variant-numeric: tabular-nums; }
+  .gb-table td.t { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; width: 150px; }
+  .gb-table td.t.in { color: var(--ok); }
+  .gb-table td.t.out { color: var(--accent); }
+  .gb-table td.t.none { color: var(--dim); font-weight: 400; font-size: 13px; }
+  .gb-table .code { display: block; font-size: 12px; color: var(--dim); }
+  .gb-table .auto { display: block; font-size: 11px; color: var(--warn); font-weight: 400; }
+  .gb-table .cell { display: flex; align-items: center; gap: 10px; }
+  .gb-table .thumb { width: 38px; height: 50px; object-fit: cover; border-radius: 6px; background: #000;
+                     border: 1px solid var(--border); flex: none; }
+  .gb-table .thumb.none { display: inline-block; opacity: .35; }
+  .gb-table tr.flash td { animation: flash 2.4s ease-out; }
+  @keyframes flash { from { background: rgba(34, 197, 94, .35); } to { background: transparent; } }
+  .gb-empty { padding: 30px; text-align: center; color: var(--dim); }
+  .gb-note { padding: 8px 16px; font-size: 12px; color: var(--warn); border-top: 1px solid var(--border); }
+
+  .dot.err { background: var(--danger); box-shadow: 0 0 8px var(--danger); }
+
+  @media (max-width: 900px) {
+    body { overflow: auto; }
+    .gb { height: auto; padding: 12px 16px; }
+    .gb-main { grid-template-columns: 1fr; }
+    .gb-cam { aspect-ratio: 16 / 9; }
+    .gb-list { max-height: none; }
+    .gb-time { font-size: 32px; }
+    .gb-banner .msg { font-size: 18px; }
+  }
+</style>
+</head>
+<body>
+<div class="gb">
+  <header class="gb-head">
+    <div class="brand">
+      <span class="brand-icon"><img src="/static/logo-mark.png" alt="SteelSight"></span>
+      <div>
+        <div class="gb-title">Cổng ra vào</div>
+        <div class="gb-sub"><span class="dot" id="db-dot"></span> <span id="db-text">Đang kết nối Supabase…</span></div>
+      </div>
+    </div>
+    <div class="gb-clock">
+      <div class="gb-time" id="clock-time">--:--:--</div>
+      <div class="gb-date" id="clock-date">—</div>
+    </div>
+    <div class="gb-actions">
+      <a class="gb-back" id="back" href="/">← Về bảng điều khiển</a>
+    </div>
+  </header>
+
+  <section class="gb-banner idle" id="banner">
+    <div class="ic" id="banner-ic">👋</div>
+    <img class="photo" id="banner-photo" alt="Ảnh vừa chụp" hidden>
+    <div>
+      <div class="msg" id="banner-msg">Đi qua vạch cổng và nhìn vào camera để chấm công</div>
+      <div class="det" id="banner-det">Khi dòng của bạn hiện trong bảng, lượt vào / ra đã được lưu.</div>
+    </div>
+  </section>
+
+  <main class="gb-main">
+    <section class="gb-cam" id="cam">
+      <div class="placeholder" id="cam-msg">Đang tìm camera cổng…</div>
+    </section>
+
+    <section class="gb-list">
+      <div class="gb-list-head">
+        <h2>Vào / ra hôm nay</h2>
+        <div class="gb-counts" id="counts"></div>
+      </div>
+      <div class="gb-table-wrap">
+        <table class="gb-table">
+          <thead><tr><th>STT</th><th>Họ tên công nhân</th><th>Giờ vào</th><th>Giờ ra</th></tr></thead>
+          <tbody id="rows"><tr><td colspan="4" class="gb-empty">Đang tải…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="gb-note" id="note" hidden></div>
+    </section>
+  </main>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// Cửa sổ riêng cho công nhân: không có đường quay về bảng điều khiển.
+if (new URLSearchParams(location.search).has("kiosk")) $("back").hidden = true;
+
+const POLL_MS = 3000;
+const SAVE_TIMEOUT_MS = 30000;   // quá thời gian này chưa thấy trong Supabase -> báo chưa lưu được
+
+let tz = "Asia/Ho_Chi_Minh";
+let rows = [];
+let seen = new Map();            // id -> "time_in|time_out" để biết dòng nào mới đổi
+let firstLoad = true;
+let camIndex = null;
+let camSig = "";
+let pending = null;              // lượt vừa qua cổng (từ WebSocket), chờ thấy trong Supabase
+let bannerTimer = null;
+
+// ------------------------------------------------------------ đồng hồ (giờ site)
+function tick() {
+  const now = new Date();
+  let opt = { timeZone: tz };
+  try { new Intl.DateTimeFormat("vi-VN", opt); } catch (_) { opt = {}; }
+  $("clock-time").textContent = now.toLocaleTimeString("vi-VN", { ...opt, hour12: false,
+    hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  $("clock-date").textContent = now.toLocaleDateString("vi-VN", { ...opt,
+    weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" });
+}
+tick();
+setInterval(tick, 1000);
+
+// ------------------------------------------------------------ camera cổng
+function chosenCam(cams) {
+  const q = new URLSearchParams(location.search).get("cam");
+  let saved = null;
+  try { saved = localStorage.getItem("gateCam"); } catch (_) {}
+  for (const want of [q, saved, camIndex]) {
+    if (want != null && cams.some((c) => String(c.index) === String(want))) return Number(want);
+  }
+  return cams.length ? cams[0].index : null;
+}
+
+function renderCam(cams) {
+  const sig = JSON.stringify(cams);
+  const idx = chosenCam(cams);
+  if (sig === camSig && idx === camIndex) return;
+  camSig = sig;
+  camIndex = idx;
+  const box = $("cam");
+  if (idx == null) {
+    box.innerHTML = `<div class="placeholder">Chưa có camera vai trò <b>Cổng</b>.<br>
+      Vào bảng điều khiển → Cài đặt → camera, đặt vai trò "Cổng" và vẽ vạch cổng.</div>`;
+    return;
+  }
+  const cam = cams.find((c) => c.index === idx);
+  const select = cams.length > 1
+    ? `<select class="select" id="cam-select">${cams.map((c) =>
+        `<option value="${c.index}"${c.index === idx ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select>`
+    : "";
+  box.innerHTML = `<div class="placeholder" id="cam-msg">Đang kết nối ${esc(cam.name)}…</div>
+    <img src="/stream/${idx}" alt="${esc(cam.name)}" hidden>
+    <span class="tag tag-live">● LIVE</span><span class="tag tag-name">${esc(cam.name)}</span>${select}`;
+  const img = box.querySelector("img");
+  img.onload = () => { img.hidden = false; $("cam-msg")?.remove(); };
+  const sel = $("cam-select");
+  if (sel) sel.onchange = () => {
+    try { localStorage.setItem("gateCam", sel.value); } catch (_) {}
+    camIndex = Number(sel.value);
+    camSig = "";
+    renderCam(cams);
+  };
+}
+
+// ------------------------------------------------------------ bảng vào / ra
+// Ảnh cắt khung người lúc qua cổng (vào: thường thấy mặt; ra: thường thấy lưng).
+function thumb(url, alt) {
+  if (!url || !url.startsWith("/attendance-img/")) return `<span class="thumb none"></span>`;
+  return `<img class="thumb" src="${esc(url)}" alt="${alt}" loading="lazy">`;
+}
+
+function renderRows(data) {
+  const body = $("rows");
+  if (!data.rows.length) {
+    body.innerHTML = `<tr><td colspan="4" class="gb-empty">${data.ok
+      ? "Chưa có lượt vào / ra nào hôm nay." : "Không có dữ liệu."}</td></tr>`;
+  } else {
+    const fresh = new Set();
+    for (const r of data.rows) {
+      const sig = `${r.time_in}|${r.time_out || ""}`;
+      if (!firstLoad && seen.get(r.id) !== sig) fresh.add(r.id);
+      seen.set(r.id, sig);
+    }
+    // Mới nhất lên đầu: người vừa qua cổng thấy ngay dòng của mình.
+    body.innerHTML = [...data.rows].reverse().map((r) => {
+      const showCode = r.employee_code && r.employee_code !== r.name;
+      const out = r.time_out
+        ? `<td class="t out"><div class="cell">${thumb(r.photo_out, "Ảnh ra")}<div>${esc(r.time_out)}${
+            r.auto_closed ? '<span class="auto">tự đóng</span>' : ""}</div></div></td>`
+        : `<td class="t none">Đang ở công trường</td>`;
+      return `<tr class="${fresh.has(r.id) ? "flash" : ""}">
+        <td class="no">${r.no}</td>
+        <td>${esc(r.name)}${showCode ? `<span class="code">${esc(r.employee_code)}</span>` : ""}</td>
+        <td class="t in"><div class="cell">${thumb(r.photo_in, "Ảnh vào")}<div>${esc(r.time_in)}</div></div></td>${out}</tr>`;
+    }).join("");
+  }
+  firstLoad = false;
+  const inside = new Set(data.rows.filter((r) => !r.time_out).map((r) => r.user_id)).size;
+  const people = new Set(data.rows.map((r) => r.user_id)).size;
+  $("counts").innerHTML = `<b>${people}</b> người đã vào · <b>${inside}</b> đang ở công trường`;
+}
+
+function setDb(ok, text) {
+  $("db-dot").className = "dot " + (ok ? "on" : "err");
+  $("db-text").textContent = text;
+}
+
+async function load() {
+  try {
+    const r = await fetch("/api/gate-board", { cache: "no-store" });
+    if (r.status === 401) { setDb(false, "Phiên không hợp lệ — mở lại bằng ứng dụng SteelSight"); return; }
+    const data = await r.json();
+    if (data.tz) tz = data.tz;
+    renderCam(data.cameras || []);
+    if (data.ok) {
+      rows = data.rows;
+      renderRows(data);
+      setDb(true, "Supabase: đã kết nối · cập nhật " + new Date().toLocaleTimeString("vi-VN", { hour12: false }));
+    } else {
+      setDb(false, data.error || "Không đọc được Supabase");
+      if (firstLoad) renderRows(data);
+    }
+    const note = $("note");
+    note.hidden = !(data.ok && data.error);
+    note.textContent = data.ok ? data.error : "";
+    checkPending();
+  } catch (e) {
+    setDb(false, "Mất kết nối tới máy chủ SteelSight");
+  }
+}
+
+// ------------------------------------------------------------ thông báo lượt vừa qua cổng
+function showBanner(kind, icon, msg, det, photo) {
+  const b = $("banner");
+  b.className = "gb-banner " + kind;
+  $("banner-ic").textContent = icon;
+  const ph = $("banner-photo");
+  if (photo && photo.startsWith("/attendance-img/")) { ph.src = photo; ph.hidden = false; }
+  else { ph.hidden = true; ph.removeAttribute("src"); }
+  $("banner-msg").textContent = msg;
+  $("banner-det").textContent = det;
+  clearTimeout(bannerTimer);
+  if (kind === "ok" || kind === "fail") bannerTimer = setTimeout(resetBanner, kind === "ok" ? 8000 : 20000);
+}
+
+function resetBanner() {
+  showBanner("idle", "👋", "Đi qua vạch cổng và nhìn vào camera để chấm công",
+    "Khi dòng của bạn hiện trong bảng, lượt vào / ra đã được lưu.");
+}
+
+function nameOf(userId, fallback) {
+  const r = rows.find((x) => x.user_id === userId && x.name);
+  return r ? r.name : fallback;
+}
+
+function onGateEvent(e) {
+  pending = { userId: Number(e.user_id), dir: e.direction, time: e.time,
+              code: e.employee_code || String(e.user_id), at: Date.now(), photo: e.snapshot_url };
+  const verb = pending.dir === "in" ? "VÀO" : "RA";
+  showBanner("pending", "⏳", `${nameOf(pending.userId, pending.code)} — ${verb} lúc ${pending.time}`,
+    "Đã nhận diện. Đang lưu vào hệ thống…", pending.photo);
+  setTimeout(load, 1500);
+  setTimeout(load, 4000);
+}
+
+function checkPending() {
+  if (!pending) return;
+  const field = pending.dir === "in" ? "time_in" : "time_out";
+  const hit = rows.find((r) => r.user_id === pending.userId && r[field] === pending.time);
+  const verb = pending.dir === "in" ? "Vào" : "Ra";
+  const name = nameOf(pending.userId, pending.code);
+  if (hit) {
+    showBanner("ok", "✅", `${name} — ${verb} thành công lúc ${pending.time}`,
+      pending.dir === "in" ? "Đã chấm công vào. Chúc làm việc an toàn!" : "Đã chấm công ra. Hẹn gặp lại!",
+      pending.photo);
+    pending = null;
+  } else if (Date.now() - pending.at > SAVE_TIMEOUT_MS) {
+    showBanner("fail", "⚠️", `${name} — ${verb} lúc ${pending.time} CHƯA lưu được`,
+      "Lượt này đang chờ gửi lên ERP. Nếu mất mạng lâu, báo quản lý để chấm công tay.", pending.photo);
+    pending = null;
+  }
+}
+
+function connectWs() {
+  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+  ws.onmessage = (m) => {
+    let msg;
+    try { msg = JSON.parse(m.data); } catch (_) { return; }
+    for (const e of msg.events || []) {
+      if (e.kind !== "gate") continue;
+      if (camIndex != null && e.camera && camSig) {
+        // Chỉ báo lượt của camera cổng đang hiển thị (nhiều cổng -> mỗi màn hình một cổng).
+        const cams = JSON.parse(camSig);
+        const cur = cams.find((c) => c.index === camIndex);
+        if (cur && cams.length > 1 && cur.name !== e.camera) continue;
+      }
+      onGateEvent(e);
+    }
+  };
+  ws.onclose = () => setTimeout(connectWs, 3000);
+}
+
+load();
+setInterval(load, POLL_MS);
+setInterval(checkPending, 1000);
+connectWs();
+</script>
+</body>
+</html>
