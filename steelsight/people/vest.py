@@ -256,7 +256,9 @@ class VestService:
         for pid, info in out.items():
             w = self.links.worker_for(info["vest_number"])
             if w:
-                info["worker_id"], info["name"], info["link"] = w["worker_id"], w["name"], w
+                namer = getattr(self, "name_of", None)
+                name = (namer(w["worker_id"]) if callable(namer) else None) or w["name"]
+                info["worker_id"], info["name"], info["link"] = w["worker_id"], name, w
         return out
 
     # ------------------------------------------------------------------ OCR thread

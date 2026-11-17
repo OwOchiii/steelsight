@@ -29,7 +29,7 @@ def gate(engine, cfg):
     out = FakeOutbox()
     log = []
     g = GateMonitor(0, "Cổng chính", "CAM-GATE", line, links, outbox=out, local_log=log.append)
-    g.name_of = lambda wid: {"7": "W007", "9": "W009"}.get(wid)
+    g.code_of = lambda wid: {"7": "W007", "9": "W009"}.get(wid)
     return g, links, out, log
 
 
@@ -188,7 +188,7 @@ def test_two_gate_cameras_on_one_door_check_in_once(engine, cfg):
     cams = [GateMonitor(i, f"Cổng {i}", f"CAM-G{i}", line, links, outbox=out,
                         local_log=log.append, repeats=book) for i in (1, 2)]
     for g in cams:
-        g.name_of = lambda wid: {"7": "W007", "9": "W009"}.get(wid)
+        g.code_of = lambda wid: {"7": "W007", "9": "W009"}.get(wid)
     first = walk(cams[0], [200, 300, 450, 600, 700], face="7", vest="012")
     second = walk(cams[1], [200, 300, 450, 600, 700], face="7", vest="012", t0=0.5)
     assert [e["direction"] for e in first] == ["in"]
@@ -205,6 +205,6 @@ def test_separate_books_do_not_share(engine, cfg):
     links, out = LinkBook(engine), FakeOutbox()
     cams = [GateMonitor(i, f"Cổng {i}", f"CAM-G{i}", line, links, outbox=out) for i in (1, 2)]
     for g in cams:
-        g.name_of = lambda wid: {"7": "W007", "9": "W009"}.get(wid)
+        g.code_of = lambda wid: {"7": "W007", "9": "W009"}.get(wid)
     assert walk(cams[0], [200, 300, 450, 600, 700], face="7", vest="012")
     assert walk(cams[1], [200, 300, 450, 600, 700], face="7", vest="012", t0=0.5)

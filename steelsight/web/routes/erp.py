@@ -1,6 +1,7 @@
 """Liên kết áo và trạng thái đồng bộ ERP."""
 from fastapi import APIRouter
 
+from steelsight.core import config
 from steelsight.web.state import state
 
 router = APIRouter()
@@ -27,6 +28,10 @@ def api_erp_retry():
 
 @router.post("/api/erp/refresh")
 def api_erp_refresh():
-    """Nạp lại ngay camera, áo, gallery khuôn mặt và liên kết áo từ ERP."""
+    """Nạp lại ngay camera, áo, gallery khuôn mặt, liên kết áo và xử lý ảnh đăng ký PENDING."""
+    if not config.ERP_SYNC_ENABLED:
+        return {"ok": False, "error": "Đồng bộ ERP đang TẮT — bật công tắc \"Bật đồng bộ ERP\" trước."}
+    if not config.erp_configured():
+        return {"ok": False, "error": "Thiếu cấu hình CSDL ERP trong .env (DETECTION_DB_HOST / USER / PASSWORD)."}
     state.erp.refresh_now()
     return {"ok": True}

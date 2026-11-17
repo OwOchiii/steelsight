@@ -29,8 +29,23 @@ def draw_frame(
     detector,
     identities: Optional[Dict[int, dict]] = None,
     vest_info: Optional[Dict[int, dict]] = None,
+    out_width: int = 0,
 ) -> np.ndarray:
-    out = frame_bgr.copy()
+    """Vẽ lên BẢN SAO của frame. out_width > 0: thu nhỏ TRƯỚC rồi vẽ (toạ độ được nhân theo),
+    rẻ hơn nhiều so với vẽ trên frame lớn rồi mới thu nhỏ, và chữ/nét giữ đúng cỡ trên stream."""
+    h, w = frame_bgr.shape[:2]
+    if out_width and w > out_width:
+        f = out_width / float(w)
+        out = cv2.resize(frame_bgr, (int(out_width), max(1, int(h * f))), interpolation=cv2.INTER_AREA)
+    else:
+        f = 1.0
+        out = frame_bgr.copy()
+
+    def sc(b):
+        if f == 1.0:
+            return tuple(int(v) for v in b[:4])
+        return tuple(int(v * f) for v in b[:4])
+
     person_cls = detector.person_cls_id
     identities = identities or {}
     vest_info = vest_info or {}
@@ -42,14 +57,14 @@ def draw_frame(
         color = detector.color_for(d.name)
         is_viol = detector.violation_type(d.cls_id) is not None
         thick = 3 if is_viol else 1
-        x1, y1, x2, y2 = d.bbox
+        x1, y1, x2, y2 = sc(d.bbox)
         cv2.rectangle(out, (x1, y1), (x2, y2), color, thick)
         _label(out, f"{d.name} {int(d.conf*100)}%", x1, y1, color,
                scale=0.5 if is_viol else 0.45)
 
     # Person boxes + ID + trạng thái
     for bbox, pid in persons:
-        x1, y1, x2, y2 = bbox
+        x1, y1, x2, y2 = sc(bbox)
         vtypes = person_violations.get(pid, {})
         bad = bool(vtypes)
         color = _RED if bad else _GREEN
@@ -67,7 +82,8 @@ def draw_frame(
             lbl += " Unknown"
         fb = ident.get("face_bbox")
         if fb:
-            cv2.rectangle(out, (fb[0], fb[1]), (fb[2], fb[3]), _CYAN, 1)
+            fx1, fy1, fx2, fy2 = sc(fb)
+            cv2.rectangle(out, (fx1, fy1), (fx2, fy2), _CYAN, 1)
         if bad:
             parts = []
             if ViolationType.MISSING_HELMET in vtypes:

@@ -102,9 +102,12 @@ class SafetyMonitor:
         self.cooldowns = cooldowns
         self.speaker = speaker
         self._st: Dict[int, dict] = {}
+        # pid -> {ViolationType} đang THIẾU để vẽ lên video (không có box Vest >= VEST_DISPLAY_SECONDS).
+        self.display: Dict[int, set] = {}
 
     def reset(self):
         self._st.clear()
+        self.display = {}
 
     def process(self, tracked: List[Tuple[BBox, int]], ppe_by_pid: Dict[int, Dict[str, float]],
                 person_violations: Dict[int, Dict[ViolationType, float]],
@@ -114,7 +117,10 @@ class SafetyMonitor:
         helmet_sec = float(config.HELMET_MISSING_SECONDS)
         vest_sec = float(config.VEST_MISSING_SECONDS)
         min_px = int(config.SAFETY_MIN_PERSON_PX)
+        show_sec = float(config.VEST_DISPLAY_SECONDS)
         new: List[Violation] = []
+        display: Dict[int, set] = {}
+        self.display = display
 
         for bbox, pid in tracked:
             st = self._st.get(pid)
@@ -137,6 +143,9 @@ class SafetyMonitor:
             if "vest" in ppe or vi.get("has_vest_box"):
                 st["last_vest"], st["vest_seen"] = now, True
                 st["reminded"].discard("vest")
+            # Có box Vest = đang mặc; không có (quá show_sec, bỏ qua 1-2 frame sót) = tô đỏ ngay.
+            if now - st["last_vest"] >= show_sec:
+                display.setdefault(pid, set()).add(ViolationType.MISSING_VEST)
 
             self._remind(st, now)
 

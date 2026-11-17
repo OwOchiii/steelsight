@@ -11,6 +11,7 @@ Một thread duy nhất:
   - stats           -> dict per-cam (fps, người, vi phạm, online).
   - EventBus        -> sự kiện vi phạm / export log, WebSocket poll theo seq.
 """
+import dataclasses
 import threading
 import time
 from collections import deque
@@ -23,7 +24,7 @@ from steelsight.vision import render
 from steelsight.safety.alarm import alert as sound_alert
 from steelsight.vision.capture import CaptureWorker
 from steelsight.vision.detector import Detector
-from steelsight.core.domain import Severity, Violation
+from steelsight.core.domain import Severity, Violation, ViolationType
 from steelsight.safety.rules import CameraViolationState, associate_ppe, associate_violations
 from steelsight.safety.monitor import CooldownBook, SafetyMonitor
 from steelsight.vision.tracker import SimpleTracker
@@ -52,6 +53,60 @@ class EventBus:
             return self._seq, out
 
 
+class StreamEncoder:
+    """Vẽ + mã hoá JPEG cho MỘT camera trên thread riêng, chỉ giữ việc MỚI NHẤT.
+
+    Vòng nhận diện chỉ việc submit() rồi đi tiếp; cv2.resize / vẽ / imencode nhả GIL nên
+    4 camera mã hoá song song thay vì xếp hàng sau nhau trong vòng chính.
+    """
+
+    def __init__(self, cam_index: int, detector, sink):
+        self.cam_index = cam_index
+        self.detector = detector
+        self.sink = sink                  # sink(cam_index, jpeg_bytes)
+        self._job = None
+        self._cv = threading.Condition()
+        self._stop = False
+        self._thread = threading.Thread(target=self._run, daemon=True,
+                                        name=f"stream-encode-{cam_index}")
+        self._thread.start()
+
+    def submit(self, *job):
+        with self._cv:
+            self._job = job               # đè việc cũ chưa làm -> không bao giờ tồn đọng
+            self._cv.notify()
+
+    def stop(self):
+        with self._cv:
+            self._stop = True
+            self._cv.notify()
+        self._thread.join(timeout=2.0)
+
+    def _run(self):
+        while True:
+            with self._cv:
+                while self._job is None and not self._stop:
+                    self._cv.wait()
+                if self._stop:
+                    return
+                job, self._job = self._job, None
+            try:
+                frame, detections, tracked, person_violations, identities, vest_info = job
+                drawn = render.draw_frame(frame, detections, tracked, person_violations,
+                                          self.detector, identities, vest_info,
+                                          out_width=int(config.STREAM_WIDTH))
+                ok, buf = cv2.imencode(".jpg", drawn,
+                                       [cv2.IMWRITE_JPEG_QUALITY, int(config.STREAM_JPEG_QUALITY)])
+                if ok:
+                    self.sink(self.cam_index, buf.tobytes())
+            except Exception as e:
+                print(f"[Engine] mã hoá stream cam {self.cam_index} lỗi: {e}")
+
+
+def _scale_box(b, s: float):
+    return (int(b[0] * s), int(b[1] * s), int(b[2] * s), int(b[3] * s))
+
+
 class Engine:
     def __init__(self, cameras: List[dict], detector: Detector, storage, bus: EventBus,
                  face=None, vest=None, speaker=None, gate_factory=None, on_violation=None):
@@ -75,6 +130,7 @@ class Engine:
         self._last_version: Dict[int, int] = {}
         self._last_encode: Dict[int, float] = {}
         self._frames: Dict[int, Tuple[int, bytes]] = {}     # version, jpeg
+        self._encoders: Dict[int, StreamEncoder] = {}
         self._stats: Dict[int, dict] = {}
         self._fps_t0: Dict[int, float] = {}
         self._fps_n: Dict[int, int] = {}
@@ -91,9 +147,10 @@ class Engine:
         if self.vest:
             self.vest.reset()
         for i, cam in enumerate(self.cameras):
-            cap = CaptureWorker(cam.get("source", 0))
+            cap = CaptureWorker(cam.get("source", 0), max_width=int(config.PROCESS_MAX_WIDTH))
             cap.start()
             self._caps[i] = cap
+            self._encoders[i] = StreamEncoder(i, self.detector, self._store_jpeg)
             self._trackers[i] = SimpleTracker()
             self._states[i] = CameraViolationState(cam.get("name", f"Camera {i + 1}"))
             self._safety[i] = SafetyMonitor(cam.get("name", f"Camera {i + 1}"), i,
@@ -125,6 +182,16 @@ class Engine:
             except Exception:
                 pass
         self._caps.clear()
+        for enc in self._encoders.values():
+            try:
+                enc.stop()
+            except Exception:
+                pass
+        self._encoders.clear()
+
+    def _store_jpeg(self, cam_index: int, jpeg: bytes):
+        ver = self._frames.get(cam_index, (0, None))[0] + 1
+        self._frames[cam_index] = (ver, jpeg)
 
     # ------------------------------------------------------------------ web API
     def frame(self, cam_index: int) -> Tuple[int, Optional[bytes]]:
@@ -143,7 +210,7 @@ class Engine:
         """Thay nguồn 1 ô bằng file video (test nhận diện)."""
         if cam_index in self._caps:
             self._caps[cam_index].stop()
-        cap = CaptureWorker(path)
+        cap = CaptureWorker(path, max_width=int(config.PROCESS_MAX_WIDTH))
         cap.start()
         self._caps[cam_index] = cap
         self._trackers[cam_index] = SimpleTracker()
@@ -173,8 +240,9 @@ class Engine:
 
             pending_idx: List[int] = []
             pending_frames = []
+            pending_full = []
             for i, cap in list(self._caps.items()):
-                ver, frame = cap.read_latest()
+                ver, frame, full, scale = cap.read_latest_pair()
                 if frame is None:
                     continue
                 if cap.is_live and ver == self._last_version.get(i, -1):
@@ -182,6 +250,7 @@ class Engine:
                 self._last_version[i] = ver
                 pending_idx.append(i)
                 pending_frames.append(frame)
+                pending_full.append((full, scale))
 
             if not pending_frames:
                 time.sleep(0.01)
@@ -191,6 +260,7 @@ class Engine:
             for s in range(0, len(pending_frames), bmax):
                 idx_chunk = pending_idx[s:s + bmax]
                 frame_chunk = pending_frames[s:s + bmax]
+                full_chunk = pending_full[s:s + bmax]
                 # Nhận diện lỗi/treo (vd model nặng trên laptop yếu) KHÔNG được làm
                 # treo cả engine: rơi về detections rỗng -> video THÔ vẫn hiển thị.
                 try:
@@ -200,7 +270,7 @@ class Engine:
                     dets_list = [[] for _ in frame_chunk]
                 for k, i in enumerate(idx_chunk):
                     try:
-                        self._process(i, frame_chunk[k], dets_list[k])
+                        self._process(i, frame_chunk[k], dets_list[k], *full_chunk[k])
                     except Exception as e:
                         print(f"[Engine] process cam {i} lỗi: {e}")
 
@@ -208,7 +278,11 @@ class Engine:
             if elapsed < target_dt:
                 time.sleep(target_dt - elapsed)
 
-    def _process(self, i: int, frame, detections):
+    def _process(self, i: int, frame, detections, full=None, scale: float = 1.0):
+        """frame = frame đã thu nhỏ (toạ độ detections theo frame này). full/scale = frame gốc
+        và tỉ lệ gốc/nhỏ — chỉ dùng để cắt mặt + số áo cho nét."""
+        if full is None:
+            full, scale = frame, 1.0
         person_cls = self.detector.person_cls_id
         person_bboxes = [d.bbox for d in detections if d.cls_id == person_cls]
         tracked = self._trackers[i].update(person_bboxes)  # [(bbox, id)]
@@ -221,9 +295,21 @@ class Engine:
         # Nhận diện khuôn mặt — CHỈ camera cổng (worker thread riêng, không chặn vòng YOLO).
         gate = self._gates.get(i)
         identities = {}
+        need_full = (self.face is not None and gate is not None) or \
+            (self.vest is not None and self.vest.enabled)
+        if tracked and need_full and scale != 1.0:
+            tracked_full = [(_scale_box(b, scale), pid) for b, pid in tracked]
+            dets_full = [dataclasses.replace(d, bbox=_scale_box(d.bbox, scale)) for d in detections]
+        else:
+            tracked_full, dets_full = tracked, detections
         if self.face is not None and tracked and gate is not None:
             try:
-                identities = self.face.update(i, frame, tracked, now)
+                identities = self.face.update(i, full, tracked_full, now)
+                if scale != 1.0:
+                    inv = 1.0 / scale
+                    for ident in identities.values():
+                        if ident.get("face_bbox"):
+                            ident["face_bbox"] = _scale_box(ident["face_bbox"], inv)
             except Exception as e:
                 print(f"[Engine] face update cam {i} lỗi: {e}")
                 identities = {}
@@ -233,8 +319,8 @@ class Engine:
         use_safety = self.vest is not None and self.vest.enabled
         if use_safety and tracked:
             try:
-                vest_info = self.vest.update(i, self._states[i].location, frame, tracked,
-                                             detections, identities, now)
+                vest_info = self.vest.update(i, self._states[i].location, full, tracked_full,
+                                             dets_full, identities, now)
             except Exception as e:
                 print(f"[Engine] vest update cam {i} lỗi: {e}")
                 vest_info = {}
@@ -288,25 +374,26 @@ class Engine:
             sound_alert(critical=(v.severity == Severity.CRITICAL))
             self.bus.push("violation", v.to_event())
 
+        # Video: thêm "thiếu áo" theo luật có/không có box Vest (SafetyMonitor), không chỉ box NoVest.
+        draw_viols = person_violations
+        shown = self._safety[i].display if use_safety and i in self._safety else {}
+        if shown:
+            draw_viols = {pid: dict(v) for pid, v in person_violations.items()}
+            for pid, types in shown.items():
+                cur = draw_viols.setdefault(pid, {})
+                for t in types:
+                    cur.setdefault(t, 0.0)
+
         st = self._stats[i]
         st["fps"] = round(self._fps.get(i, 0.0), 1)
         st["persons"] = len(tracked)
-        st["violations"] = len(person_violations)
+        st["violations"] = len(draw_viols)
 
         # Mã hoá JPEG cho stream (cap FPS; vi phạm mới thì đẩy ngay)
         min_interval = 1.0 / max(1, int(config.STREAM_FPS_CAP))
         now = time.perf_counter()
         if now - self._last_encode.get(i, 0.0) >= min_interval or new_viols:
             self._last_encode[i] = now
-            drawn = render.draw_frame(frame, detections, tracked, person_violations, self.detector,
-                                      identities, vest_info)
-            h, w = drawn.shape[:2]
-            tw = int(config.STREAM_WIDTH)
-            if w > tw:
-                drawn = cv2.resize(drawn, (tw, max(1, int(h * tw / w))),
-                                   interpolation=cv2.INTER_AREA)
-            ok, buf = cv2.imencode(".jpg", drawn,
-                                   [cv2.IMWRITE_JPEG_QUALITY, int(config.STREAM_JPEG_QUALITY)])
-            if ok:
-                ver = self._frames.get(i, (0, None))[0] + 1
-                self._frames[i] = (ver, buf.tobytes())
+            enc = self._encoders.get(i)
+            if enc is not None:
+                enc.submit(frame, detections, tracked, draw_viols, identities, vest_info)

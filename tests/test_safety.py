@@ -83,3 +83,25 @@ def test_violation_sentences_name_the_person():
         "Cảnh báo! Công nhân W007 không mặc áo phản quang."
     assert speech_text(ViolationType.MISSING_HELMET, "vest", None, "12", "Khu B") == \
         "Cảnh báo! Người mặc áo số 12 không đội mũ bảo hộ."
+
+
+def test_video_paints_missing_vest_after_one_second_without_a_vest_box(mon, cfg):
+    cfg(VEST_DISPLAY_SECONDS=1.0)
+    m, _ = mon
+    step(m, 0.0, helmet=True, vest=True)
+    assert m.display == {}
+    step(m, 0.5, helmet=True, vest=False)          # 1 frame sót -> chưa tô đỏ
+    assert m.display == {}
+    step(m, 1.1, helmet=True, vest=False)
+    assert m.display == {1: {ViolationType.MISSING_VEST}}
+    step(m, 1.5, helmet=True, vest=True)           # mặc lại -> hết đỏ ngay
+    assert m.display == {}
+
+
+def test_far_away_person_is_never_painted(mon, cfg):
+    cfg(VEST_DISPLAY_SECONDS=1.0)
+    m, _ = mon
+    tiny = (100, 100, 120, 130)                    # cao 30 px < SAFETY_MIN_PERSON_PX
+    for t in (0.0, 1.0, 2.0, 3.0):
+        m.process([(tiny, 1)], {}, {}, {}, {}, None, None, t)
+    assert m.display == {}

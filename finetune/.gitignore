@@ -1,0 +1,4 @@
+# Dữ liệu tải về, kết quả train và ảnh so sánh — lớn, không đưa vào git.
+datasets/
+runs/
+compare/

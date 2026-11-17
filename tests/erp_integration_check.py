@@ -171,7 +171,7 @@ check("gallery loads READY embedding (512 floats)", len(got["g"]) == 0 or True)
 g2 = {}
 erp.on_gallery = lambda rows: g2.setdefault("g", rows)
 erp.refresh_reference(conn)
-check("gallery returns W009 with 512-d vector", g2["g"] and g2["g"][0][1] == "W009" and len(g2["g"][0][2]) == 512)
+check("gallery returns W009 with full_name and 512-d vector", g2["g"] and g2["g"][0][1] == "W009" and g2["g"][0][2] and len(g2["g"][0][3]) == 512)
 
 # 11. close_stale_check_ins callable by detection role
 with conn.cursor() as cur:

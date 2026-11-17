@@ -27,10 +27,11 @@ async def api_settings(body: dict):
                # nhận diện khuôn mặt + luật an toàn
                "face_id_enabled", "face_match_threshold", "helmet_missing_seconds",
                "early_warning_enabled", "early_warning_seconds",
-               "vest_missing_seconds", "violation_cooldown_seconds",
+               "vest_missing_seconds", "vest_display_seconds", "violation_cooldown_seconds",
                # đồng bộ ERP (bí mật KHÔNG nhận ở đây — chỉ từ .env)
                "erp_sync_enabled", "site_time_zone", "burst_window_seconds",
                "burst_violation_limit", "gate_require_ppe", "gate_ppe_wait_seconds",
+               "scanner_identify_seconds", "scanner_toggle_minutes",
                # dọn bằng chứng + ổ đĩa
                "evidence_retention_days", "disk_min_free_gb",
                # cảnh báo Telegram

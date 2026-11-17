@@ -50,6 +50,10 @@ class FakeConn:
     def rollback(self):
         self.rollbacks += 1
 
+    def transaction(self):                     # psycopg: SAVEPOINT trong giao dịch đang mở
+        import contextlib
+        return contextlib.nullcontext()
+
 
 def kinds(conn):
     names = {v: k for k, v in vars(sync).items() if k.startswith("SQL_") and isinstance(v, str)}
@@ -169,14 +173,31 @@ def test_reference_refresh_loads_gallery_and_links_only_when_outbox_is_empty(erp
         if sql == sync.SQL_REF_VESTS:
             return ([(42, "V-012")], 1)
         if sql == sync.SQL_REF_GALLERY:
-            return ([(7, "W007", "[" + ",".join(["0.1"] * 512) + "]")], 1)
+            return ([(7, "W007", "Trần Văn Bảy", "[" + ",".join(["0.1"] * 512) + "]")], 1)
         if sql == sync.SQL_REF_LINKS:
             return ([(501, None, "V-012", 7, "W007", None)], 1)
     erp.outbox.put("gate_out", {"user_id": 9, "at": "2026-11-06T11:31:00+07:00"})
     erp.refresh_reference(FakeConn(script))
     assert erp.ref.has_camera("CAM-GATE") and erp.ref.vest("12")["id"] == 42
-    assert got["gallery"][0][0] == 7 and len(got["gallery"][0][2]) == 512
+    assert got["gallery"][0][:3] == (7, "W007", "Trần Văn Bảy") and len(got["gallery"][0][3]) == 512
     assert "links" not in got                     # pending gate event: ERP links are stale
+
+
+def test_gallery_falls_back_to_employee_code_without_full_name_grant(erp):
+    import psycopg
+    got = {}
+    erp.on_gallery = lambda rows: got.setdefault("gallery", rows)
+    vec = "[" + ",".join(["0.1"] * 512) + "]"
+
+    def script(sql, params):
+        if sql == sync.SQL_REF_GALLERY:
+            raise psycopg.errors.InsufficientPrivilege("permission denied for table app_user")
+        if sql == sync.SQL_REF_GALLERY_NO_NAME:
+            return ([(7, "W007", None, vec)], 1)
+        return ([], 1)
+    erp.refresh_reference(FakeConn(script))
+    assert got["gallery"][0][:3] == (7, "W007", None)
+    assert erp._gallery_has_name is False         # không thử lại câu có full_name mỗi lần nạp
 
 
 def test_gate_out_uploads_the_checkout_photo_to_a_fixed_path(erp, tmp_path, monkeypatch):

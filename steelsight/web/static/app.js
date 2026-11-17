@@ -20,6 +20,10 @@ let scanFound = [];
 // ---------------------------------------------------------------- tabs
 document.querySelectorAll(".tab[data-view]").forEach((t) =>
   t.addEventListener("click", () => {
+    const inSettings = !$("view-settings").hidden;
+    if (inSettings && t.dataset.view === "settings") return;   // đang ở đây: không nạp đè chỗ đang sửa
+    if (inSettings && settingsDirtyCount() > 0 &&
+        !confirm("Bạn có thay đổi cài đặt chưa lưu. Rời trang này sẽ bỏ các thay đổi đó?")) return;
     document.querySelectorAll(".tab[data-view]").forEach((x) => x.classList.toggle("active", x === t));
     ["monitor", "workers", "history", "settings"].forEach((v) => ($("view-" + v).hidden = v !== t.dataset.view));
     if (t.dataset.view === "workers") { loadWorkers(); loadAttendance(); }
@@ -356,6 +360,7 @@ function fillSettings() {
   $("early-warn-sec").value = st.early_warning_seconds ?? 1.5;
   $("helmet-sec").value = st.helmet_missing_seconds;
   $("vest-sec").value = st.vest_missing_seconds;
+  $("vest-show-sec").value = st.vest_display_seconds ?? 1;
   $("cooldown-sec").value = st.violation_cooldown_seconds;
   // Đồng bộ ERP
   $("sw-erp").checked = !!st.erp_sync_enabled;
@@ -364,6 +369,8 @@ function fillSettings() {
   $("site-tz").value = st.site_time_zone || "";
   $("sw-gate-ppe").checked = !!st.gate_require_ppe;
   $("gate-ppe-wait").value = st.gate_ppe_wait_seconds ?? 5;
+  $("scanner-identify-sec").value = st.scanner_identify_seconds ?? 3;
+  $("scanner-toggle-min").value = st.scanner_toggle_minutes ?? 5;
   updateErpChip(snapshot.erp || {});
   loadErpFailures();
   $("scan-user").value ||= "admin";
@@ -402,7 +409,90 @@ function fillSettings() {
 
   loadCameraList();
   loadReports();
+  markSettingsSaved();
 }
+
+// ---------------------------------------------------------------- cài đặt: danh mục + thay đổi chưa lưu
+// Camera (thêm / xoá / lưu từng camera) áp dụng ngay -> không tính là "chưa lưu".
+const SET_UNTRACKED = new Set(["cameras"]);
+let settingsBaseline = {};
+
+function settingsFields() {
+  const out = [];
+  document.querySelectorAll(".set-panels section[data-cat]").forEach((sec) => {
+    if (SET_UNTRACKED.has(sec.dataset.cat)) return;
+    sec.querySelectorAll("input[id], select[id]").forEach((el) => out.push([sec.dataset.cat, el]));
+  });
+  return out;
+}
+function fieldValue(el) {
+  return el.type === "checkbox" ? el.checked : String(el.value);
+}
+function readSettingsForm() {
+  const v = {};
+  settingsFields().forEach(([, el]) => (v[el.id] = fieldValue(el)));
+  const seg = document.querySelector("#imgsz-seg button.on");
+  v["imgsz-seg"] = seg ? seg.dataset.v : "";
+  return v;
+}
+function settingsDiff() {
+  const now = readSettingsForm();
+  const perCat = {};
+  settingsFields().forEach(([cat, el]) => {
+    if (now[el.id] !== settingsBaseline[el.id]) perCat[cat] = (perCat[cat] || 0) + 1;
+  });
+  if (now["imgsz-seg"] !== settingsBaseline["imgsz-seg"]) perCat.detect = (perCat.detect || 0) + 1;
+  return perCat;
+}
+function settingsDirtyCount() {
+  return Object.values(settingsDiff()).reduce((a, b) => a + b, 0);
+}
+function updateSettingsDirty() {
+  const perCat = settingsDiff();
+  const n = Object.values(perCat).reduce((a, b) => a + b, 0);
+  document.querySelectorAll("#set-nav button").forEach((b) => {
+    b.classList.toggle("dirty", !!perCat[b.dataset.cat]);
+    b.title = perCat[b.dataset.cat] ? `${perCat[b.dataset.cat]} thay đổi chưa lưu` : "";
+  });
+  $("save-bar").classList.toggle("dirty", n > 0);
+  $("save-msg").textContent = n > 0
+    ? `${n} thay đổi chưa lưu — bấm “Lưu & áp dụng” để áp dụng`
+    : "Đã lưu";
+  $("settings-save").disabled = n === 0;
+  $("settings-revert").disabled = n === 0;
+}
+function markSettingsSaved() {
+  settingsBaseline = readSettingsForm();
+  updateSettingsDirty();
+}
+function showSettingsCat(cat) {
+  document.querySelectorAll("#set-nav button").forEach((b) => {
+    const on = b.dataset.cat === cat;
+    b.classList.toggle("on", on);
+    if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+  });
+  document.querySelectorAll(".set-panels section[data-cat]").forEach((sec) =>
+    (sec.hidden = sec.dataset.cat !== cat));
+  try { localStorage.setItem("ss-settings-cat", cat); } catch { /* bộ nhớ trình duyệt bị chặn */ }
+}
+document.querySelectorAll("#set-nav button").forEach((b) =>
+  b.addEventListener("click", () => { showSettingsCat(b.dataset.cat); window.scrollTo({ top: 0 }); }));
+(() => {
+  let cat = "detect";
+  try { cat = localStorage.getItem("ss-settings-cat") || cat; } catch { /* mặc định */ }
+  if (!document.querySelector(`#set-nav button[data-cat="${CSS.escape(cat)}"]`)) cat = "detect";
+  showSettingsCat(cat);
+})();
+markSettingsSaved();
+document.querySelector(".set-panels").addEventListener("input", updateSettingsDirty);
+document.querySelector(".set-panels").addEventListener("change", updateSettingsDirty);
+$("settings-revert").addEventListener("click", () => {
+  fillSettings();
+  toast("Đã hoàn tác các thay đổi chưa lưu.");
+});
+window.addEventListener("beforeunload", (e) => {
+  if (!$("view-settings").hidden && settingsDirtyCount() > 0) { e.preventDefault(); e.returnValue = ""; }
+});
 
 function updateDisk(d) {
   if (!d) return;
@@ -420,6 +510,7 @@ if ($("face-match-slider")) {
 document.querySelectorAll("#imgsz-seg button").forEach((b) =>
   b.addEventListener("click", () => {
     document.querySelectorAll("#imgsz-seg button").forEach((x) => x.classList.toggle("on", x === b));
+    updateSettingsDirty();
   }));
 
 $("settings-save").addEventListener("click", async () => {
@@ -430,7 +521,8 @@ $("settings-save").addEventListener("click", async () => {
     early_warning_enabled: $("sw-early-warn").checked,
     early_warning_seconds: +$("early-warn-sec").value || 1.5,
     helmet_missing_seconds: +$("helmet-sec").value || 10,
-    vest_missing_seconds: +$("vest-sec").value || 10,
+    vest_missing_seconds: +$("vest-sec").value || 3,
+    vest_display_seconds: Math.min(10, Math.max(0.2, +$("vest-show-sec").value || 1)),
     violation_cooldown_seconds: +$("cooldown-sec").value || 60,
     // Đồng bộ ERP (bí mật chỉ đặt trong .env)
     erp_sync_enabled: $("sw-erp").checked,
@@ -439,6 +531,8 @@ $("settings-save").addEventListener("click", async () => {
     site_time_zone: $("site-tz").value.trim() || "Asia/Ho_Chi_Minh",
     gate_require_ppe: $("sw-gate-ppe").checked,
     gate_ppe_wait_seconds: Math.min(30, Math.max(1, +$("gate-ppe-wait").value || 5)),
+    scanner_identify_seconds: Math.min(15, Math.max(0, +$("scanner-identify-sec").value || 0)),
+    scanner_toggle_minutes: Math.min(240, Math.max(1, +$("scanner-toggle-min").value || 5)),
     alarm_sound: $("sw-alarm").checked,
     save_evidence: $("sw-evidence").checked,
     // Face ID
@@ -465,10 +559,31 @@ $("settings-save").addEventListener("click", async () => {
   };
   const tok = $("tg-token").value.trim(); if (tok) body.telegram_bot_token = tok;
   const pw = $("smtp-pass").value.trim(); if (pw) body.smtp_password = pw;
-  await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const r = await postSettings(body);
+  if (!r) return;
   $("tg-token").value = ""; $("smtp-pass").value = "";
+  markSettingsSaved();
   toast("Đã lưu & áp dụng cài đặt.", "ok");
 });
+
+// Gửi cài đặt; báo lỗi thật thay vì luôn hiện "đã lưu". Trả settings mới hoặc null.
+async function postSettings(body) {
+  try {
+    const res = await fetch("/api/settings", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const r = await res.json().catch(() => ({}));
+    if (!res.ok || !r.ok) {
+      toast("Lưu cài đặt thất bại: " + (r.error || ("HTTP " + res.status)), "danger");
+      return null;
+    }
+    if (snapshot && r.settings) snapshot.settings = { ...snapshot.settings, ...r.settings };
+    return r.settings || {};
+  } catch (e) {
+    toast("Lưu cài đặt thất bại: " + e, "danger");
+    return null;
+  }
+}
+
 
 // ---------------------------------------------------------------- Telegram / báo cáo
 $("tg-test").addEventListener("click", async () => {
@@ -521,25 +636,26 @@ function logExport(e) {
 
 // ---------------------------------------------------------------- IP scan
 $("scan-run").addEventListener("click", async () => {
-  $("scan-status").textContent = "Đang quét mạng... (5–15 giây)";
+  setStatus("scan-status", "Đang quét mạng... (5–15 giây)");
   $("scan-run").disabled = true;
   $("scan-results").innerHTML = "";
   $("scan-add").hidden = true;
   try {
-    const r = await fetch("/api/scan", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        user: $("scan-user").value, password: $("scan-pass").value,
-        port: +$("scan-port").value || 554, path: $("scan-path").value,
-      }),
+    const r = await postJSON("/api/scan", {
+      user: $("scan-user").value, password: $("scan-pass").value,
+      port: +$("scan-port").value || 554, path: $("scan-path").value,
     });
-    scanFound = (await r.json()).cameras || [];
-    $("scan-status").textContent = `Tìm thấy ${scanFound.length} camera.`;
+    scanFound = r.cameras || [];
+    setStatus("scan-status", scanFound.length
+      ? `Tìm thấy ${scanFound.length} camera.`
+      : "Không tìm thấy camera nào — kiểm tra user/mật khẩu, hoặc máy và camera có cùng mạng không.");
     $("scan-results").innerHTML = scanFound.map((c, i) => `
       <label class="scan-item"><input type="checkbox" data-i="${i}" checked>
-        <div><b>${c.name}</b> (${c.ip || "?"})<small class="muted">${c.source}</small></div>
+        <div><b>${esc(c.name)}</b> (${esc(c.ip || "?")})<small class="muted">${esc(c.source)}</small></div>
       </label>`).join("");
     $("scan-add").hidden = scanFound.length === 0;
+  } catch (e) {
+    setStatus("scan-status", "❌ " + e.message, "danger");
   } finally {
     $("scan-run").disabled = false;
   }
@@ -547,11 +663,8 @@ $("scan-run").addEventListener("click", async () => {
 $("scan-add").addEventListener("click", async () => {
   const add = [...document.querySelectorAll("#scan-results input:checked")]
     .map((cb) => scanFound[+cb.dataset.i]);
-  if (!add.length) return;
-  await fetch("/api/cameras", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ add }) });
-  toast(`Đã thêm ${add.length} camera — engine khởi động lại.`, "ok");
-  camsBuilt = "";   // ép dựng lại lưới
-  loadCameraList();
+  if (!add.length) { setStatus("scan-status", "❌ Chưa chọn camera nào.", "danger"); return; }
+  await addCameras(add, $("scan-add"), "scan-status");
 });
 
 // ---------------------------------------------------------------- quản lý camera
@@ -594,15 +707,18 @@ async function loadCameraList() {
   $("cam-list").innerHTML = cams.length ? cams.map((c, i) => {
     const key = esc(c.id || c.source);
     const gate = c.role === "gate";
-    const lineTxt = gate ? (c.gate_line ? "✓ đã vẽ vạch" : "⚠ chưa vẽ vạch") : "";
+    const scanner = c.role === "scanner";
+    const lineTxt = gate ? (c.gate_line ? "✓ đã vẽ vạch" : "⚠ chưa vẽ vạch")
+      : scanner ? "quét lần 1 = vào, lần sau = ra" : "";
     const known = c.code ? (c.erp_known ? "✓ có trên ERP" : "⚠ chưa thấy trên ERP") : "⚠ thiếu mã";
     return `
     <div class="cam-row" style="flex-wrap:wrap">
       <div style="flex:1;min-width:220px"><b>${esc(c.name || "Camera")}</b><small class="muted">${esc(c.source)}</small>
         <div class="cam-erp">
           <select class="select sm" data-role="${key}">
-            <option value="zone" ${gate ? "" : "selected"}>Khu vực</option>
-            <option value="gate" ${gate ? "selected" : ""}>Cổng</option>
+            <option value="zone" ${gate || scanner ? "" : "selected"}>Khu vực</option>
+            <option value="gate" ${gate ? "selected" : ""}>Cổng (vạch vào/ra)</option>
+            <option value="scanner" ${scanner ? "selected" : ""}>Máy quét khuôn mặt</option>
           </select>
           <input data-code="${key}" value="${esc(c.code || "")}" placeholder="Mã ERP, vd CAM-B2">
           <button class="btn btn-ghost btn-sm" data-save="${key}">Lưu</button>
@@ -629,56 +745,131 @@ async function loadCameraList() {
     b.addEventListener("click", () => openGateModal(camList[+b.dataset.line], +b.dataset.line)));
   $("cam-list").querySelectorAll("button[data-key]").forEach((b) =>
     b.addEventListener("click", async () => {
-      await fetch("/api/cameras", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ remove: b.dataset.key }) });
-      toast("Đã xoá camera — engine khởi động lại.", "ok");
-      camsBuilt = "";
-      loadCameraList();
+      b.disabled = true;
+      b.textContent = "Đang xoá…";
+      try {
+        const r = await postJSON("/api/cameras", { remove: b.dataset.key });
+        toast(r.removed ? "Đã xoá camera — engine khởi động lại."
+                        : "Camera này đã không còn trong danh sách.", r.removed ? "ok" : "");
+        camsBuilt = "";
+        loadCameraList();
+      } catch (e) {
+        toast("Không xoá được camera: " + e.message, "danger");
+        b.disabled = false;
+        b.textContent = "Xoá";
+      }
     }));
 }
 
+// POST JSON và luôn trả lỗi đọc được: mạng hỏng, phiên hết hạn (401), lỗi máy chủ.
+async function postJSON(url, body) {
+  let res;
+  try {
+    res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  } catch {
+    throw new Error("Không kết nối được tới SteelSight — ứng dụng có đang chạy không?");
+  }
+  let data = null;
+  try { data = await res.json(); } catch { /* không phải JSON */ }
+  if (res.status === 401 && data?.error === "launch_token_required")
+    throw new Error("Phiên đã hết hạn — hãy đóng cửa sổ này và mở lại SteelSight.");
+  if (!res.ok || !data || data.ok === false)
+    throw new Error(data?.error || `Lỗi máy chủ (HTTP ${res.status}).`);
+  return data;
+}
+
+function setStatus(id, msg, kind = "") {
+  const el = $(id);
+  el.textContent = msg;
+  el.className = kind === "danger" ? "status-err" : "muted";
+}
+const camStatus = (msg, kind) => setStatus("cam-add-status", msg, kind);
+
+// Kiểm tra form trước khi gửi -> báo ngay ô còn thiếu.
+function camSpecProblem(spec) {
+  if (spec.kind === "url") {
+    if (!spec.url) return "Nhập địa chỉ RTSP.";
+    if (!/^(rtsp|rtsps|rtmp|https?):\/\//i.test(spec.url)) return "Địa chỉ phải bắt đầu bằng rtsp:// (hoặc rtmp://, http://).";
+  }
+  if ((spec.kind === "ip" || spec.kind === "nvr") && !spec.ip) return "Nhập địa chỉ IP.";
+  return "";
+}
+
 async function nvrChannels(spec) {
-  $("cam-add-status").textContent = "Đang dò các kênh của đầu ghi… (5–15 giây)";
-  const r = await (await fetch("/api/nvr/channels", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(spec) })).json();
-  return r.cameras || [];
+  camStatus("Đang dò các kênh của đầu ghi… (5–15 giây)");
+  return (await postJSON("/api/nvr/channels", spec)).cameras || [];
 }
 
 $("cam-test").addEventListener("click", async () => {
   const spec = camSpecFromForm();
-  if (spec.kind === "nvr") {
-    $("cam-test").disabled = true;
-    try {
-      const cams = await nvrChannels(spec);
-      $("cam-add-status").textContent = cams.length
-        ? `✅ ${cams.length} kênh có hình: ${cams.map((c) => "CH" + c.channel).join(", ")}`
-        : "❌ Không kênh nào có hình — kiểm tra IP/tài khoản đầu ghi, hoặc bật RTSP trên NVR.";
-    } catch { $("cam-add-status").textContent = "❌ Lỗi kiểm tra."; }
-    finally { $("cam-test").disabled = false; }
-    return;
-  }
-  $("cam-add-status").textContent = "Đang kiểm tra kết nối… (vài giây)";
+  const problem = camSpecProblem(spec);
+  if (problem) { camStatus("❌ " + problem, "danger"); return; }
   $("cam-test").disabled = true;
   try {
-    const r = await (await fetch("/api/cameras/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(spec) })).json();
-    $("cam-add-status").textContent = r.ok ? "✅ Kết nối được!" : "❌ Không kết nối được — kiểm tra IP/tài khoản/đường dẫn.";
-  } catch { $("cam-add-status").textContent = "❌ Lỗi kiểm tra."; }
-  finally { $("cam-test").disabled = false; }
+    if (spec.kind === "nvr") {
+      const cams = await nvrChannels(spec);
+      if (cams.length) camStatus(`✅ ${cams.length} kênh có hình: ${cams.map((c) => "CH" + c.channel).join(", ")}`);
+      else camStatus("❌ Không kênh nào có hình — kiểm tra IP/tài khoản đầu ghi, hoặc bật RTSP trên NVR.", "danger");
+      return;
+    }
+    camStatus("Đang kiểm tra kết nối… (vài giây)");
+    // /api/cameras/test trả ok:false khi không mở được camera -> không phải lỗi máy chủ.
+    let r;
+    try { r = await postJSON("/api/cameras/test", spec); }
+    catch (e) { if (/^Phiên|^Không kết nối được tới/.test(e.message)) throw e; r = { ok: false }; }
+    if (r.ok) camStatus("✅ Kết nối được!");
+    else camStatus("❌ Không kết nối được — kiểm tra IP/tài khoản/đường dẫn.", "danger");
+  } catch (e) {
+    camStatus("❌ " + e.message, "danger");
+  } finally {
+    $("cam-test").disabled = false;
+  }
 });
+
+const SKIP_REASON = { duplicate: "đã có trong danh sách", invalid: "thiếu thông tin nguồn" };
+
+// Gửi danh sách camera cần thêm, báo kết quả vào ô trạng thái `statusId`. Trả true nếu thêm được.
+async function addCameras(add, btn, statusId) {
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Đang thêm…";
+  setStatus(statusId, "Đang lưu và khởi động lại engine… (vài giây)");
+  try {
+    const r = await postJSON("/api/cameras", { add });
+    const skipped = (r.skipped || []).map((s) => `${s.name || "Camera"} (${SKIP_REASON[s.reason] || s.reason})`);
+    if (!r.added) {
+      setStatus(statusId, "❌ Không thêm được: " + (skipped.join(", ") || "không có camera hợp lệ."), "danger");
+      return false;
+    }
+    toast(`Đã thêm ${r.added} camera — engine khởi động lại.`, "ok");
+    setStatus(statusId, skipped.length ? "⚠ Bỏ qua: " + skipped.join(", ") : "");
+    camsBuilt = "";
+    loadCameraList();
+    return true;
+  } catch (e) {
+    setStatus(statusId, "❌ " + e.message, "danger");
+    toast(e.message, "danger");
+    return false;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
 
 $("cam-add").addEventListener("click", async () => {
   const spec = camSpecFromForm();
+  const problem = camSpecProblem(spec);
+  if (problem) { camStatus("❌ " + problem, "danger"); return; }
   let add = [spec];
   if (spec.kind === "nvr") {
-    add = await nvrChannels(spec);
-    if (!add.length) { $("cam-add-status").textContent = "❌ Không kênh nào có hình để thêm."; return; }
+    $("cam-add").disabled = true;
+    try { add = await nvrChannels(spec); }
+    catch (e) { camStatus("❌ " + e.message, "danger"); return; }
+    finally { $("cam-add").disabled = false; }
+    if (!add.length) { camStatus("❌ Không kênh nào có hình để thêm.", "danger"); return; }
   }
-  const r = await (await fetch("/api/cameras", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ add }) })).json();
-  if (r.ok) {
-    toast("Đã thêm camera — engine khởi động lại.", "ok");
+  if (await addCameras(add, $("cam-add"), "cam-add-status"))
     ["cam-name", "cam-ip", "cam-pass", "cam-url", "nvr-pass"].forEach((id) => ($(id).value = ""));
-    $("cam-add-status").textContent = "";
-    camsBuilt = "";
-    loadCameraList();
-  }
 });
 
 // ---------------------------------------------------------------- history
@@ -806,7 +997,8 @@ async function loadErpFailures() {
   } catch { /* bỏ qua */ }
 }
 $("erp-refresh").addEventListener("click", async () => {
-  await fetch("/api/erp/refresh", { method: "POST" });
+  const r = await (await fetch("/api/erp/refresh", { method: "POST" })).json().catch(() => ({}));
+  if (!r.ok) { $("erp-action-status").textContent = "❌ " + (r.error || "Không nạp lại được."); return; }
   $("erp-action-status").textContent = "Đang nạp lại camera, áo, khuôn mặt từ ERP…";
   setTimeout(() => { loadCameraList(); $("erp-action-status").textContent = ""; }, 3000);
 });

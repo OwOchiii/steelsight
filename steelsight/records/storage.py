@@ -153,6 +153,16 @@ class Storage:
                 face_score=ev.get("face_score"), snapshot_path=ev.get("snapshot_path"),
                 note=ev.get("note")))
 
+    def last_gate_event(self, user_id: int, day: Optional[str] = None) -> Optional[dict]:
+        """Lượt qua cổng / quét mặt CUỐI CÙNG trong ngày (mặc định hôm nay) của 1 người."""
+        g = db.gate_events
+        start, end = _day_range(day or datetime.now().strftime("%Y-%m-%d"))
+        with self._engine.connect() as c:
+            r = c.execute(select(g.c.direction, g.c.ts)
+                          .where(g.c.user_id == int(user_id), g.c.ts >= start, g.c.ts < end)
+                          .order_by(g.c.ts.desc()).limit(1)).first()
+        return {"direction": r[0], "ts": r[1]} if r else None
+
     def gate_for_day(self, day: str) -> List[dict]:
         g = db.gate_events
         try:

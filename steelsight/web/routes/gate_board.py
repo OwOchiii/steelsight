@@ -14,10 +14,10 @@ router = APIRouter()
 
 
 def gate_cameras() -> list:
-    """Camera vai trò "gate" (index dùng cho /stream/{index})."""
+    """Camera cổng (có vạch) + máy quét khuôn mặt (index dùng cho /stream/{index})."""
     return [{"index": i, "name": c.get("name", f"Camera {i + 1}")}
             for i, c in enumerate(state.cameras)
-            if str(c.get("role") or "zone").lower() == "gate"]
+            if str(c.get("role") or "zone").lower() in ("gate", "scanner")]
 
 
 @router.get("/gate")

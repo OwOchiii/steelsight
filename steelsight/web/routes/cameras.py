@@ -78,9 +78,9 @@ def _camera_key(cam: dict) -> str:
 
 
 def _erp_fields(cam: dict, spec: dict) -> dict:
-    """Giữ vai trò (gate|zone), mã camera ERP và vạch cổng từ khai báo của khách."""
+    """Giữ vai trò (gate|scanner|zone), mã camera ERP và vạch cổng từ khai báo của khách."""
     role = str(spec.get("role") or cam.get("role") or "zone").lower()
-    cam["role"] = role if role in ("gate", "zone") else "zone"
+    cam["role"] = role if role in ("gate", "scanner", "zone") else "zone"
     code = str(spec.get("code") or cam.get("code") or "").strip()[:100]
     if code:
         cam["code"] = code
@@ -143,6 +143,7 @@ async def api_cameras(body: dict):
       - {"add":[{...}, ...]}     -> thêm (chuẩn hoá + bỏ trùng theo source)
     """
     cams = list(state.cameras)
+    added, skipped = 0, []
 
     if isinstance(body.get("set"), list):
         cams = [_erp_fields(c, spec) for spec in body["set"]
@@ -150,19 +151,35 @@ async def api_cameras(body: dict):
     elif body.get("remove") is not None:
         key = str(body["remove"])
         cams = [c for c in cams if c.get("id") != key and str(c.get("source")) != key]
+        removed = len(state.cameras) - len(cams)
+        if not removed:   # đã bị xoá trước đó -> khỏi lưu và khởi động lại engine
+            return {"ok": True, "removed": 0, "count": len(state.cameras),
+                    "cameras": [_public_camera(c) for c in state.cameras]}
+        await asyncio.to_thread(state.set_cameras, cams)
+        return {"ok": True, "removed": removed, "count": len(state.cameras),
+                "cameras": [_public_camera(c) for c in state.cameras]}
     else:
         add = body.get("add") or []
         existing = {str(c.get("source")) for c in cams}
         for spec in add:
-            cam = _normalize_camera(spec)
-            if cam:
-                _erp_fields(cam, spec)
-            if cam and str(cam["source"]) not in existing:
-                cams.append(cam)
-                existing.add(str(cam["source"]))
+            cam = _normalize_camera(spec) if isinstance(spec, dict) else None
+            if cam is None:
+                skipped.append({"name": str((spec or {}).get("name") or "") if isinstance(spec, dict) else "",
+                                "reason": "invalid"})
+                continue
+            if str(cam["source"]) in existing:
+                skipped.append({"name": cam["name"], "reason": "duplicate"})
+                continue
+            _erp_fields(cam, spec)
+            cams.append(cam)
+            existing.add(str(cam["source"]))
+            added += 1
+        if not added:   # không có gì mới -> khỏi lưu và khởi động lại engine
+            return {"ok": True, "added": 0, "skipped": skipped, "count": len(state.cameras),
+                    "cameras": [_public_camera(c) for c in state.cameras]}
 
     await asyncio.to_thread(state.set_cameras, cams)
-    return {"ok": True, "count": len(state.cameras),
+    return {"ok": True, "added": added, "skipped": skipped, "count": len(state.cameras),
             "cameras": [_public_camera(c) for c in state.cameras]}
 
 

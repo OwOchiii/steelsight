@@ -15,6 +15,7 @@ from steelsight.erp.mapping import BurstCounter, violation_rows
 from steelsight.people.faceid import FaceService
 from steelsight.gate.board import GateBoard
 from steelsight.gate.monitor import GateLine, GateMonitor, RepeatBook
+from steelsight.gate.scanner import ScannerMonitor
 from steelsight.people.identity import ErpGallery, LinkBook
 from steelsight.licensing.online import LicenseClient
 from steelsight.records.maintenance import Maintenance
@@ -46,6 +47,7 @@ class AppState:
         self.face = FaceService(self.gallery, self.bus)
         self.speaker = Speaker()                 # TTS tiếng Việt trên loa máy chủ
         self.vest = VestService(self.links, self.bus)   # OCR số áo + tra liên kết áo
+        self.vest.name_of = self.gallery.name_of        # nhãn theo áo cũng hiện họ tên
         self.erp = ErpSync(self.outbox, self.reference, on_gallery=self.gallery.set_rows,
                            on_links=self.links.seed, embedder=self.face.embed_photo,
                            bus=self.bus)
@@ -147,8 +149,17 @@ class AppState:
 
     # -- ERP: cổng + vi phạm ------------------------------------------------
     def _make_gate(self, i: int, cam: dict):
-        """Camera vai trò "gate" có vạch cổng hợp lệ -> GateMonitor; còn lại None."""
-        if str(cam.get("role") or "zone").lower() != "gate":
+        """"gate" có vạch cổng hợp lệ -> GateMonitor; "scanner" -> ScannerMonitor; còn lại None."""
+        role = str(cam.get("role") or "zone").lower()
+        if role == "scanner":
+            s = ScannerMonitor(i, cam.get("name", f"Camera {i + 1}"), cam.get("code") or "",
+                               self.links, self.storage.last_gate_event, outbox=self.erp_out,
+                               bus=self.bus, local_log=self.storage.log_gate,
+                               repeats=self._gate_repeats)
+            s.code_of = self.gallery.code_of
+            s.name_of = self.gallery.name_of
+            return s
+        if role != "gate":
             return None
         line = GateLine.from_config(cam.get("gate_line"))
         if line is None:
@@ -159,7 +170,7 @@ class AppState:
         g = GateMonitor(i, cam.get("name", f"Camera {i + 1}"), cam.get("code") or "", line,
                         self.links, outbox=self.erp_out, bus=self.bus,
                         local_log=self.storage.log_gate, repeats=self._gate_repeats)
-        g.name_of = self.gallery.name_of
+        g.code_of = self.gallery.code_of
         return g
 
     def _to_erp(self, v):

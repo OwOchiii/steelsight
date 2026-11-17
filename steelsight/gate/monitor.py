@@ -280,7 +280,7 @@ class GateMonitor:
         link = self.links.link_of_user(uid)
         if link and link.get("name"):
             return link["name"]
-        namer = getattr(self, "name_of", None)
+        namer = getattr(self, "code_of", None)
         if callable(namer):
             n = namer(str(uid))
             if n:

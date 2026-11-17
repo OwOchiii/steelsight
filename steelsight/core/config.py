@@ -95,6 +95,9 @@ BATCH_MAX = 4                   # số cam tối đa gộp 1 batch (engine Tenso
 ENGINE_TARGET_FPS = 20          # nhịp tối đa của vòng inference (toàn hệ thống)
 STREAM_FPS_CAP = 15             # FPS tối đa mã hoá JPEG đẩy ra browser mỗi cam
 STREAM_WIDTH = 800              # bề rộng tối đa của frame stream
+PROCESS_MAX_WIDTH = 1280        # frame cho nhận diện / vẽ / bằng chứng được thu nhỏ về bề rộng này
+                                # ngay trong thread camera (0 = giữ nguyên). Cắt mặt + số áo vẫn
+                                # lấy từ frame gốc nên không mất chi tiết.
 STREAM_JPEG_QUALITY = 80
 OPENCV_NUM_THREADS = 2
 
@@ -145,7 +148,9 @@ VEST_OCR_CONFIRM_HITS = 2          # số lần đọc CÙNG một số trước
 EARLY_WARNING_ENABLED = True       # nhắc nhanh qua loa ("Vui lòng đội mũ bảo hộ.") — không ghi CSDL
 EARLY_WARNING_SECONDS = 1.5        # thiếu mũ / áo liên tục ngần này giây -> nhắc 1 lần
 HELMET_MISSING_SECONDS = 10.0      # không thấy mũ liên tục ngần này giây -> VI PHẠM (ghi CSDL + đọc tên)
-VEST_MISSING_SECONDS = 10.0        # không thấy áo liên tục ngần này giây -> vi phạm / người lạ
+VEST_MISSING_SECONDS = 3.0         # không thấy áo liên tục ngần này giây -> vi phạm / người lạ
+VEST_DISPLAY_SECONDS = 1.0         # không thấy box Vest ngần này giây -> tô ĐỎ người + "Thieu ao" trên video
+                                   # (chỉ hiển thị; ghi vi phạm vẫn theo VEST_MISSING_SECONDS)
 VIOLATION_COOLDOWN_SECONDS = 60.0  # cùng người + cùng lỗi: chỉ ghi/đọc lại sau ngần này giây
 VEST_ID_WAIT_SECONDS = 2.0         # có áo nhưng chưa đọc được số: chờ OCR thêm tối đa ngần này
 SAFETY_MIN_PERSON_PX = 40          # người thấp hơn ngần này pixel -> quá xa, không phán xét
@@ -186,6 +191,9 @@ GATE_LINE_MARGIN = 0.02            # vùng chết quanh vạch (tỉ lệ khung 
 GATE_IDENTIFY_SECONDS = 8.0        # sau khi qua vạch: chờ mặt / số áo tối đa ngần này
 GATE_REPEAT_SECONDS = 30.0         # cùng người + cùng chiều: bỏ qua lần qua vạch lặp lại
 GATE_REQUIRE_PPE = False           # vào cổng: chờ thấy ĐỦ mũ + áo trước khi chốt check-in
+# Máy quét khuôn mặt (camera vai trò "scanner", không cần vạch): quét lần 1 = vào, lần sau = ra.
+SCANNER_IDENTIFY_SECONDS = 3.0     # sau khi nhận ra mặt: chờ OCR số áo tối đa ngần này rồi check-in
+SCANNER_TOGGLE_MINUTES = 5.0       # quét lại trong ngần này phút (sau vào hoặc ra) -> bỏ qua
 GATE_PPE_WAIT_SECONDS = 5.0        # chờ tối đa ngần này (từ lúc qua vạch); hết giờ vẫn check-in,
                                    # ghi chú món thiếu vào check_in.note (giờ vào = lúc qua vạch)
 
@@ -295,6 +303,7 @@ _OVERRIDABLE = {
     "batch_max": "BATCH_MAX",
     "engine_target_fps": "ENGINE_TARGET_FPS",
     "stream_fps_cap": "STREAM_FPS_CAP",
+    "process_max_width": "PROCESS_MAX_WIDTH",
     "stream_width": "STREAM_WIDTH",
     "stream_jpeg_quality": "STREAM_JPEG_QUALITY",
     "track_iou_threshold": "TRACK_IOU_THRESHOLD",
@@ -327,6 +336,9 @@ _OVERRIDABLE = {
     "gate_repeat_seconds": "GATE_REPEAT_SECONDS",
     "gate_require_ppe": "GATE_REQUIRE_PPE",
     "gate_ppe_wait_seconds": "GATE_PPE_WAIT_SECONDS",
+    "vest_display_seconds": "VEST_DISPLAY_SECONDS",
+    "scanner_identify_seconds": "SCANNER_IDENTIFY_SECONDS",
+    "scanner_toggle_minutes": "SCANNER_TOGGLE_MINUTES",
     "burst_window_seconds": "BURST_WINDOW_SECONDS",
     "burst_violation_limit": "BURST_VIOLATION_LIMIT",
     "vest_id_enabled": "VEST_ID_ENABLED",
@@ -529,6 +541,7 @@ def public_settings() -> dict:
         "early_warning_seconds": EARLY_WARNING_SECONDS,
         "helmet_missing_seconds": HELMET_MISSING_SECONDS,
         "vest_missing_seconds": VEST_MISSING_SECONDS,
+        "vest_display_seconds": VEST_DISPLAY_SECONDS,
         "violation_cooldown_seconds": VIOLATION_COOLDOWN_SECONDS,
         "tts_enabled": TTS_ENABLED,
         # Đồng bộ ERP (KHÔNG trả chuỗi kết nối / khoá — chỉ báo đã đặt hay chưa)
@@ -539,6 +552,8 @@ def public_settings() -> dict:
         "site_time_zone": SITE_TIME_ZONE,
         "gate_require_ppe": GATE_REQUIRE_PPE,
         "gate_ppe_wait_seconds": GATE_PPE_WAIT_SECONDS,
+        "scanner_identify_seconds": SCANNER_IDENTIFY_SECONDS,
+        "scanner_toggle_minutes": SCANNER_TOGGLE_MINUTES,
         "burst_window_seconds": BURST_WINDOW_SECONDS,
         "burst_violation_limit": BURST_VIOLATION_LIMIT,
         "report_enabled": REPORT_ENABLED,

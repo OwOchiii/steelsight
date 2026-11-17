@@ -203,11 +203,14 @@ WHERE user_id = %(user_id)s AND unlinked_at IS NULL AND linked_at <= %(at)s::tim
 
 SQL_REF_CAMERAS = "SELECT camera_code, id, zone_id FROM camera"
 SQL_REF_VESTS = "SELECT id, vest_code FROM ppe_vest"
-SQL_REF_GALLERY = """
-SELECT fe.user_id, u.employee_code, fe.embedding::text
+_SQL_REF_GALLERY = """
+SELECT fe.user_id, u.employee_code, {name} AS full_name, fe.embedding::text
 FROM face_embedding fe JOIN app_user u ON u.id = fe.user_id
 WHERE fe.status = 'READY' AND fe.model_name = %s AND u.is_active AND u.deleted_at IS NULL
 """
+# full_name cần GRANT của ERP V13; thiếu quyền -> lùi về chỉ employee_code.
+SQL_REF_GALLERY = _SQL_REF_GALLERY.format(name="u.full_name")
+SQL_REF_GALLERY_NO_NAME = _SQL_REF_GALLERY.format(name="NULL::text")
 SQL_REF_LINKS = """
 SELECT l.id, l.event_id::text, v.vest_code, l.user_id, u.employee_code, l.linked_at
 FROM ppe_linking l JOIN ppe_vest v ON v.id = l.ppe_vest_id JOIN app_user u ON u.id = l.user_id
@@ -266,7 +269,7 @@ class ErpSync:
                  embedder: Optional[Callable] = None, bus=None):
         self.outbox = outbox
         self.ref = reference
-        self.on_gallery = on_gallery     # rows (user_id, employee_code, [512 float])
+        self.on_gallery = on_gallery     # rows (user_id, employee_code, full_name|None, [512 float])
         self.on_links = on_links         # rows (link_id, event_id, vest_code, user_id, code, linked_at)
         self.embedder = embedder         # (img_bgr, user_id) -> (vec|None, error|None)
         self.bus = bus
@@ -274,6 +277,7 @@ class ErpSync:
         self._stop = threading.Event()
         self._threads: List[threading.Thread] = []
         self._due = {"ref": 0.0, "stale": 0.0, "enroll": 0.0}
+        self._gallery_has_name = True
         self._retry_delay = 1.0
         self._buckets_ok: set = set()    # bucket đã kiểm tra / tạo trong lần chạy này
         self.state = "off"               # off | connecting | online | offline
@@ -300,6 +304,7 @@ class ErpSync:
 
     def refresh_now(self):
         self._due["ref"] = 0.0
+        self._due["enroll"] = 0.0      # xử lý luôn ảnh đăng ký PENDING, không đợi ENROLL_POLL_SECONDS
         self.outbox.wake()
 
     def status(self) -> dict:
@@ -520,11 +525,10 @@ class ErpSync:
                 k = vest_key(code)
                 if k:
                     vests[k] = {"id": vid, "vest_code": code}
-            cur.execute(SQL_REF_GALLERY, (config.FACE_MODEL_PACK,))
             gallery = []
-            for uid, code, emb in cur.fetchall():
+            for uid, code, name, emb in self._gallery_rows(conn, cur):
                 try:
-                    gallery.append((int(uid), code, json.loads(emb)))
+                    gallery.append((int(uid), code, name, json.loads(emb)))
                 except Exception:
                     continue
             cur.execute(SQL_REF_LINKS)
@@ -536,6 +540,22 @@ class ErpSync:
         # Chỉ lấy liên kết của ERP khi không còn sự kiện cổng chờ gửi (nếu không, ERP còn cũ).
         if self.on_links and self.outbox.pending("db") == 0:
             self.on_links(links)
+
+    def _gallery_rows(self, conn, cur):
+        """Embedding READY kèm họ tên; vai trò chưa được GRANT full_name -> chỉ mã nhân viên."""
+        if self._gallery_has_name:
+            try:
+                with conn.transaction():
+                    cur.execute(SQL_REF_GALLERY, (config.FACE_MODEL_PACK,))
+                    return cur.fetchall()
+            except Exception as e:
+                import psycopg
+                if not isinstance(e, psycopg.errors.InsufficientPrivilege):
+                    raise
+                self._gallery_has_name = False
+                print("[ERP] vai trò detection chưa được đọc app_user.full_name — hiển thị mã nhân viên")
+        cur.execute(SQL_REF_GALLERY_NO_NAME, (config.FACE_MODEL_PACK,))
+        return cur.fetchall()
 
     def process_enrolments(self, conn):
         with conn.cursor() as cur:

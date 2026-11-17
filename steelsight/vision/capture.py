@@ -29,15 +29,33 @@ def is_rtsp(source) -> bool:
     return isinstance(source, str) and source.lower().startswith(("rtsp://", "rtmp://"))
 
 
+def shrink(frame: np.ndarray, max_width: int) -> Tuple[np.ndarray, float]:
+    """Thu nhỏ frame về bề rộng <= max_width. Trả (frame_nhỏ, scale) với scale = rộng gốc / rộng nhỏ."""
+    h, w = frame.shape[:2]
+    if not max_width or w <= max_width:
+        return frame, 1.0
+    factor = w / float(max_width)
+    nw, nh = int(max_width), max(1, int(round(h / factor)))
+    # Hệ số nguyên (2560 -> 1280) : INTER_AREA có đường tắt nhanh và nét; lẻ -> INTER_LINEAR.
+    interp = cv2.INTER_AREA if abs(factor - round(factor)) < 1e-6 else cv2.INTER_LINEAR
+    return cv2.resize(frame, (nw, nh), interpolation=interp), w / float(nw)
+
+
 class CaptureWorker:
-    def __init__(self, source: Union[int, str], on_video_end=None):
+    def __init__(self, source: Union[int, str], on_video_end=None, max_width: int = 0):
         self.source = int(source) if isinstance(source, str) and source.isdigit() else source
         self.on_video_end = on_video_end
+        # > 0: thread đọc camera thu nhỏ luôn frame cho nhận diện/vẽ (song song từng camera,
+        # cv2 nhả GIL) — vòng Engine không phải đụng tới frame 1440p nữa. Frame gốc vẫn giữ
+        # cho các bước cần chi tiết (cắt mặt, cắt số áo, chụp đăng ký).
+        self.max_width = int(max_width or 0)
         self.is_live = is_live(self.source)
         self.online = False
 
         self._cap: Optional[cv2.VideoCapture] = None
         self._frame: Optional[np.ndarray] = None
+        self._small: Optional[np.ndarray] = None
+        self._scale = 1.0
         self._version = 0
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -60,11 +78,16 @@ class CaptureWorker:
             self._cap = None
 
     def read_latest(self) -> Tuple[int, Optional[np.ndarray]]:
-        """Trả (version, frame). version tăng mỗi frame mới -> engine biết frame có mới không."""
+        """Trả (version, frame GỐC). version tăng mỗi frame mới -> engine biết frame có mới không."""
         with self._lock:
             if self._frame is None:
                 return self._version, None
             return self._version, self._frame
+
+    def read_latest_pair(self) -> Tuple[int, Optional[np.ndarray], Optional[np.ndarray], float]:
+        """Trả (version, frame_nhỏ, frame_gốc, scale) — scale = rộng gốc / rộng nhỏ."""
+        with self._lock:
+            return self._version, self._small, self._frame, self._scale
 
     # ------------------------------------------------------------------
     def _open(self) -> Optional[cv2.VideoCapture]:
@@ -111,8 +134,10 @@ class CaptureWorker:
                     break
                 continue
 
+            small, scale = shrink(frame, self.max_width)
             with self._lock:
                 self._frame = frame
+                self._small, self._scale = small, scale
                 self._version += 1
             self.online = True
 

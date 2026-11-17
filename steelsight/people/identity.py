@@ -3,7 +3,8 @@ Danh tính lấy từ ERP:
 
   ErpGallery : embedding khuôn mặt (face_embedding READY, 1 vector / công nhân) trong RAM —
                so khớp = 1 phép nhân ma trận. Mã định danh = str(app_user.id); tên hiển thị =
-               employee_code (vai trò detection không được đọc full_name).
+               full_name (GRANT ERP V13), thiếu thì employee_code. Mã nhân viên giữ riêng
+               (code_of) cho các bản ghi gửi ERP.
   LinkBook   : liên kết áo <-> công nhân ĐANG hoạt động (bảng cục bộ active_links). Cổng ghi khi
                vào / xoá khi ra; đồng bộ lại từ ppe_linking của ERP khi outbox đã trống.
 """
@@ -24,13 +25,20 @@ class ErpGallery:
     def __init__(self):
         self._vecs = np.zeros((0, EMB_DIM), dtype=np.float32)
         self._ids: List[str] = []
-        self._names: Dict[str, str] = {}
+        self._names: Dict[str, str] = {}         # tên hiển thị (họ tên, hoặc mã nếu thiếu)
+        self._codes: Dict[str, str] = {}         # employee_code
         self.loaded_at: Optional[float] = None
 
     def set_rows(self, rows):
-        """rows: [(user_id, employee_code, vector[512])]."""
-        vecs, ids, names = [], [], {}
-        for uid, code, vec in rows:
+        """rows: [(user_id, employee_code, full_name|None, vector[512])]
+        (dạng cũ 3 phần tử (user_id, employee_code, vector) vẫn nhận)."""
+        vecs, ids, names, codes = [], [], {}, {}
+        for row in rows:
+            if len(row) == 3:
+                uid, code, vec = row
+                full = None
+            else:
+                uid, code, full, vec = row
             v = np.asarray(vec, dtype=np.float32).reshape(-1)
             if v.shape[0] != EMB_DIM:
                 continue
@@ -40,10 +48,11 @@ class ErpGallery:
             wid = str(int(uid))
             vecs.append(v / n)
             ids.append(wid)
-            names[wid] = str(code or wid)
+            codes[wid] = str(code or wid)
+            names[wid] = str(full).strip() if full and str(full).strip() else codes[wid]
         # Gán nguyên khối -> thread so khớp không bao giờ thấy trạng thái nửa vời.
         self._vecs = np.stack(vecs).astype(np.float32) if vecs else np.zeros((0, EMB_DIM), np.float32)
-        self._ids, self._names = ids, names
+        self._ids, self._names, self._codes = ids, names, codes
         import time
         self.loaded_at = time.time()
 
@@ -60,14 +69,20 @@ class ErpGallery:
         return ids[k], names.get(ids[k], ids[k]), float(sims[k])
 
     def name_of(self, worker_id: str) -> Optional[str]:
+        """Tên hiển thị (họ tên nếu có)."""
         return self._names.get(worker_id)
+
+    def code_of(self, worker_id: str) -> Optional[str]:
+        """Mã nhân viên (employee_code) — dùng cho bản ghi chấm công / ERP."""
+        return self._codes.get(worker_id)
 
     @property
     def worker_count(self) -> int:
         return len(self._ids)
 
     def list_workers(self) -> List[dict]:
-        return sorted(({"worker_id": w, "user_id": int(w), "name": self._names.get(w, w)}
+        return sorted(({"worker_id": w, "user_id": int(w), "name": self._names.get(w, w),
+                        "employee_code": self._codes.get(w, w)}
                        for w in self._ids), key=lambda r: r["name"].lower())
 
 

@@ -36,6 +36,19 @@ def ascii_fold(text) -> str:
     return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
 
 
+def _preload_cuda_libs() -> None:
+    """
+    CUDA provider của onnxruntime-gpu cần cuBLAS/cuDNN (vd cublasLt64_12.dll), mà bản duy nhất
+    trên máy nằm trong torch\\lib. Nạp torch TRƯỚC khi tạo session để các DLL đó được tìm thấy.
+    Không làm vậy thì face chỉ lên GPU khi thread detector/OCR tình cờ import torch trước —
+    thua cuộc đua là lặng lẽ chạy CPU.
+    """
+    try:
+        import torch  # noqa: F401 — import đã đủ, torch tự thêm torch\lib vào đường tìm DLL
+    except Exception:
+        pass
+
+
 def _ort_providers() -> Tuple[List[str], int]:
     """Chọn execution provider cho onnxruntime: CUDA > DirectML > CPU (ctx_id -1 = CPU)."""
     try:
@@ -44,6 +57,7 @@ def _ort_providers() -> Tuple[List[str], int]:
     except Exception:
         return ["CPUExecutionProvider"], -1
     if "CUDAExecutionProvider" in available:
+        _preload_cuda_libs()
         return ["CUDAExecutionProvider", "CPUExecutionProvider"], 0
     if "DmlExecutionProvider" in available:
         return ["DmlExecutionProvider", "CPUExecutionProvider"], 0
@@ -136,6 +150,9 @@ class FaceRecognizer:
                     self.providers = list(rec.session.get_providers())
                 except Exception:
                     self.providers = providers
+                if providers[0] != "CPUExecutionProvider" and self.providers[:1] == ["CPUExecutionProvider"]:
+                    print(f"[FaceID] CẢNH BÁO: muốn chạy {providers[0]} nhưng onnxruntime rơi về CPU "
+                          f"(thiếu DLL CUDA/cuDNN?) — nhận diện mặt sẽ chậm và tốn CPU.")
                 self._det, self._rec = det, rec
                 # Warmup: khởi tạo session/cấp phát GPU trước khi có người thật.
                 try:
