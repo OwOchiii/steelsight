@@ -9,12 +9,12 @@ class ViolationType(str, Enum):
     MISSING_HELMET = "missing_helmet"
     MISSING_VEST = "missing_vest"
     MISSING_BOTH = "missing_both"
-    INTRUDER = "intruder"          # không áo phản quang + không định danh được -> người lạ
+    INTRUDER = "intruder"          # bản cũ: chỉ còn trong lịch sử; ERP: NO_VEST, HSE xác nhận người lạ
 
 
 class Severity(str, Enum):
     WARNING = "warning"     # thiếu 1 loại
-    CRITICAL = "critical"   # thiếu cả hai / người lạ xâm nhập
+    CRITICAL = "critical"   # thiếu cả hai
 
 
 _LABEL_VI = {
@@ -35,15 +35,15 @@ class Violation:
     location: Optional[str] = None
     person_id: Optional[int] = None
     evidence_path: Optional[str] = None
-    worker_id: Optional[str] = None      # mã nhân viên (nhận diện khuôn mặt), None = chưa rõ
-    worker_name: Optional[str] = None
-    vest_number: Optional[str] = None    # số in trên áo phản quang (EasyOCR), None = không đọc được
-    subject_type: Optional[str] = None   # worker | vest | intruder | unknown
-    identity_source: Optional[str] = None  # face | vest | none
+    worker_id: Optional[str] = None      # GỢI Ý người (id nhân viên, khuôn mặt khớp), None = không có
+    worker_name: Optional[str] = None    # tên người được gợi ý — HSE xác nhận trên ERP (BR-47, BR-48)
+    vest_number: Optional[str] = None    # bản cũ (số áo, bỏ theo CR-01): luôn None
+    subject_type: Optional[str] = None   # suggested | unknown (bản cũ: worker | vest | intruder)
+    identity_source: Optional[str] = None  # face | none
     spoken: bool = False                 # đã đọc TTS trên loa máy chủ (browser không đọc lại)
     camera_code: Optional[str] = None    # mã camera ERP (camera.camera_code)
     frame_size: Optional[Tuple[int, int]] = None   # (rộng, cao) khung hình -> box theo %
-    link: Optional[dict] = None          # liên kết áo đang hoạt động (LinkBook) nếu nhận ra bằng số áo
+    suggestion_similarity: Optional[float] = None  # độ giống khuôn mặt 0..1 của người được gợi ý
 
     @property
     def severity(self) -> Severity:
@@ -81,6 +81,8 @@ class Violation:
             "vest_number": self.vest_number,
             "subject_type": self.subject_type,
             "identity_source": self.identity_source,
+            "suggestion_similarity": (round(float(self.suggestion_similarity), 3)
+                                      if self.suggestion_similarity is not None else None),
             "spoken": bool(self.spoken),
         }
 

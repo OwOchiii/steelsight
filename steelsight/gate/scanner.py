@@ -1,17 +1,17 @@
 """
 Máy quét khuôn mặt (kiosk) — camera vai trò "scanner". KHÔNG cần vạch cổng.
 
-Công nhân đứng trước camera, khuôn mặt được xác nhận (FACE_CONFIRM_HITS lần khớp) ->
+Công nhân đứng trước camera, khuôn mặt được xác nhận (FACE_CONFIRM_HITS lần khớp, BR-28) -> (BR-29)
   - lượt cuối HÔM NAY của người đó là "ra" hoặc chưa có -> CHECK-IN
-    (chờ tối đa SCANNER_IDENTIFY_SECONDS để OCR đọc số áo -> liên kết áo, giống cổng);
-  - lượt cuối hôm nay là "vào" và đã qua SCANNER_TOGGLE_MINUTES -> CHECK-OUT (+ huỷ liên kết áo);
-  - vừa quét (vào hoặc ra) chưa đủ SCANNER_TOGGLE_MINUTES -> bỏ qua, báo trên màn hình.
+    (khi GATE_REQUIRE_PPE: chờ thấy đủ mũ + áo tối đa GATE_PPE_WAIT_SECONDS, giống cổng);
+  - lượt cuối hôm nay là "vào" và đã qua SCANNER_TOGGLE_SECONDS (5 phút) -> CHECK-OUT;
+  - vừa quét (vào hoặc ra) chưa đủ SCANNER_TOGGLE_SECONDS -> bỏ qua, màn hình báo giờ được quét lại.
 
 Trạng thái vào/ra đọc từ nhật ký cổng cục bộ (gate_events) — chung với camera cổng có vạch,
 nên dùng lẫn kiosk + cổng vẫn đúng và sống qua lần khởi động lại. Mỗi track chỉ chốt MỘT lần
 (đứng lì trước máy không bị đảo vào/ra liên tục).
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Callable, Dict, List, Optional, Tuple
 
 from steelsight.core import config
@@ -74,7 +74,7 @@ class ScannerMonitor(GateMonitor):
         return t
 
     def direction_for(self, uid: int, now_dt: Optional[datetime] = None) -> Tuple[Optional[str], Optional[datetime]]:
-        """("in"|"out"|None, giờ lượt cuối). None = vừa quét, chưa đủ SCANNER_TOGGLE_MINUTES."""
+        """("in"|"out"|None, giờ lượt cuối). None = vừa quét, chưa đủ SCANNER_TOGGLE_SECONDS."""
         now_dt = now_dt or datetime.now()
         last = None
         try:
@@ -89,7 +89,7 @@ class ScannerMonitor(GateMonitor):
                 ts = datetime.fromisoformat(ts)
             except ValueError:
                 ts = None
-        if ts is not None and (now_dt - ts).total_seconds() < float(config.SCANNER_TOGGLE_MINUTES) * 60:
+        if ts is not None and (now_dt - ts).total_seconds() < float(config.SCANNER_TOGGLE_SECONDS):
             return None, ts
         return ("out" if last.get("direction") == "in" else "in"), ts
 
@@ -103,14 +103,13 @@ class ScannerMonitor(GateMonitor):
             p["direction"], p["last_ts"] = self.direction_for(uid, p["ts"])
             if p["direction"] is None:
                 self._finish(pid)
-                when = p["last_ts"].strftime("%H:%M") if p.get("last_ts") else "vừa xong"
-                self._system(f"{self.cam_name}: {self._display(uid)} đã quét lúc {when} — "
-                             f"quét lại sau {config.SCANNER_TOGGLE_MINUTES:g} phút để đổi vào/ra")
+                last = p.get("last_ts") or p["ts"]
+                again = last + timedelta(seconds=float(config.SCANNER_TOGGLE_SECONDS))
+                self._system(f"{self.cam_name}: {self._display(uid)} đã quét lúc {last:%H:%M} — "
+                             f"có thể quét lại từ {again:%H:%M} để đổi vào/ra")
                 return None
         elapsed = now - p["t"]
         if p["direction"] == "in" and not timed_out:
-            if not p["vest"] and elapsed < float(config.SCANNER_IDENTIFY_SECONDS):
-                return None                  # chờ OCR đọc số áo
             if (config.GATE_REQUIRE_PPE and not (p["helmet_seen"] and p["vest_seen"])
                     and elapsed < float(config.GATE_PPE_WAIT_SECONDS)):
                 return None                  # chờ đội mũ / mặc áo
@@ -126,6 +125,4 @@ class ScannerMonitor(GateMonitor):
             st["done"] = True
 
     def _display(self, uid: int) -> str:
-        namer = getattr(self, "name_of", None)
-        n = namer(str(uid)) if callable(namer) else None
-        return n or self._code_of(uid)
+        return self._spoken_name(uid)

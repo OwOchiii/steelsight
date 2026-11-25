@@ -1,4 +1,4 @@
-"""Thử Telegram, xuất và tải báo cáo Excel."""
+"""Xuất và tải báo cáo Excel."""
 import asyncio
 import os
 from datetime import datetime, timedelta
@@ -11,13 +11,6 @@ from steelsight.records.report import parse_day
 from steelsight.web.state import state
 
 router = APIRouter()
-
-
-@router.post("/api/notify/test")
-async def api_notify_test():
-    """Gửi 1 tin nhắn thử để khách kiểm tra cấu hình Telegram."""
-    ok, err = await asyncio.to_thread(state.notifier.test)
-    return {"ok": bool(ok), "error": err}
 
 
 @router.post("/api/report/run")

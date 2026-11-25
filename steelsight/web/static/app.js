@@ -57,6 +57,7 @@ function buildCameras(cams) {
   if (sig === camsBuilt) return;
   camsBuilt = sig;
   const grid = $("cam-grid");
+  grid.querySelectorAll("img").forEach((img) => { img.dataset.stop = "1"; img.src = ""; });
   grid.innerHTML = "";
   cams.forEach((c) => {
     const el = document.createElement("div");
@@ -64,14 +65,32 @@ function buildCameras(cams) {
     el.id = "cam-" + c.index;
     el.innerHTML = `
       <div class="placeholder">Đang kết nối ${c.name}...</div>
-      <img src="/stream/${c.index}" alt="${c.name}"
-           onload="this.previousElementSibling?.remove?.()">
+      <img alt="${c.name}">
       <span class="tag tag-live" id="live-${c.index}">● LIVE</span>
       <span class="tag tag-name">${c.name}</span>
       <span class="tag tag-stat" id="stat-${c.index}">—</span>`;
     el.addEventListener("click", () => openLightbox(c));
     grid.appendChild(el);
+    startPreview(el.querySelector("img"), c.index);
   });
+}
+
+// Ô xem nhỏ: hỏi từng ảnh (/stream/N/still), ảnh sau chỉ hỏi khi ảnh trước đã về -> không bao giờ
+// giữ chỗ kết nối. Luồng MJPEG mở mãi (4 ô + màn hình cổng) làm hết ~6 kết nối / máy chủ của trình
+// duyệt -> ô không lên hình. Toàn màn hình vẫn dùng MJPEG (chỉ 1 luồng).
+const PREVIEW_MS = 150;            // ~6 hình / giây cho ô nhỏ
+function startPreview(img, index) {
+  const next = (delay) => setTimeout(() => {
+    if (img.dataset.stop || !img.isConnected) return;
+    if (document.hidden || !$("lightbox").hidden) { next(500); return; }   // tab ẩn / đang xem to
+    img.src = `/stream/${index}/still?t=${Date.now()}`;
+  }, delay);
+  img.onload = () => {
+    if (img.naturalWidth > 1) img.previousElementSibling?.classList?.contains("placeholder") && img.previousElementSibling.remove();
+    next(PREVIEW_MS);
+  };
+  img.onerror = () => next(1000);   // 204 (chưa có hình) / lỗi mạng: thử lại sau 1 giây
+  next(0);
 }
 
 function updateStats(stats) {
@@ -86,6 +105,27 @@ function updateStats(stats) {
     stat.classList.toggle("bad", bad);
     stat.textContent = `${st.persons} người · ${st.violations} vi phạm · ${st.fps} FPS`;
   });
+}
+
+// Số người / người vi phạm đang thấy, gộp theo khu vực ERP mà camera được gán.
+function updateZones(zones) {
+  const box = $("zones");
+  if (!box) return;
+  box.hidden = !zones.length;
+  box.replaceChildren(...zones.map((z) => {
+    const el = document.createElement("div");
+    el.className = "zone" + (z.violators > 0 ? " bad" : "") + (z.linked ? "" : " unlinked");
+    const name = document.createElement("b");
+    name.textContent = z.zone;
+    const nums = document.createElement("span");
+    nums.className = "zone-nums";
+    nums.textContent = `${z.persons} người · ${z.violators} vi phạm`;
+    const cams = document.createElement("small");
+    cams.textContent = `${z.online}/${z.cameras} camera`;
+    el.append(name, nums, cams);
+    el.title = z.linked ? "" : "Camera chưa có Mã ERP, hoặc mã chưa được gán khu vực ở trang Khu vực của ERP";
+    return el;
+  }));
 }
 
 // ---------------------------------------------------------------- lightbox
@@ -183,8 +223,9 @@ function addViolation(v) {
   list.querySelector(".feed-empty")?.remove();
   const el = document.createElement("div");
   el.className = "vcard" + (v.severity === "critical" ? " critical" : "");
-  const who = v.worker_name ? " · " + v.worker_name
-            : v.vest_number ? " · Áo số " + v.vest_number
+  // Tên chỉ là GỢI Ý (khuôn mặt khớp) — HSE xác nhận người trên ERP.
+  const who = v.worker_name ? " · Gợi ý: " + v.worker_name +
+              (v.suggestion_similarity != null ? ` (${Math.round(v.suggestion_similarity * 100)}%)` : "")
             : v.person_id != null ? " · Người #" + v.person_id : "";
   el.innerHTML = `
     ${v.evidence ? `<img src="${v.evidence}" loading="lazy">` : `<div class="ph">⚠</div>`}
@@ -239,9 +280,9 @@ function applySnapshot(s) {
     banner.hidden = true;
   }
 
-  // Face ID + số áo đang gắn (= công nhân đang trong công trường có áo)
+  // Face ID + số người đang trong công trường (lượt cuối hôm nay ở cổng là "vào")
   const f = s.face_id || {};
-  if ($("kpi-checkin")) $("kpi-checkin").textContent = (s.vest_id || {}).linked_now || 0;
+  if ($("kpi-checkin")) $("kpi-checkin").textContent = s.on_site || 0;
   updateFaceIdBadge(f);
   updateErpChip(s.erp || {});
 }
@@ -250,7 +291,7 @@ function erpLabel(e) {
   if (!e.enabled) return ["ERP: tắt", ""];
   if (!e.configured) return ["ERP: thiếu .env", "erp-bad"];
   const ob = e.outbox || {};
-  const q = (ob.pending_db || 0) + (ob.pending_api || 0);
+  const q = ob.pending_db || 0;
   const failed = ob.failed || 0;
   if (e.state === "online") {
     const txt = "ERP ✓" + (q ? ` · chờ ${q}` : "") + (failed ? ` · lỗi ${failed}` : "");
@@ -265,14 +306,13 @@ function updateErpChip(e) {
   const [txt, cls] = erpLabel(e);
   chip.textContent = txt;
   chip.className = "chip " + cls;
-  chip.title = e.error || e.api_error || "Đồng bộ với ERP Steelsight (Supabase)";
+  chip.title = e.error || "Đồng bộ với ERP Steelsight (Supabase)";
   const st = $("erp-status");
   if (st && !$("view-settings").hidden) {
     const ob = e.outbox || {};
     st.textContent = `Trạng thái: ${txt} · CSDL ${e.configured ? "✓" : "✗"} · Storage ${e.storage ? "✓" : "✗"} · ` +
-      `API ${e.api ? "✓" : "✗"} · ${e.cameras || 0} camera, ${e.vests || 0} áo trên ERP · ` +
-      `đã gửi ${ob.done || 0}` + (e.error ? ` · lỗi: ${e.error}` : "") +
-      (e.api_error ? ` · API: ${e.api_error}` : "");
+      `${e.cameras || 0} camera trên ERP · ` +
+      `đã gửi ${ob.done || 0}` + (e.error ? ` · lỗi: ${e.error}` : "");
   }
 }
 
@@ -311,26 +351,21 @@ function connectWS() {
     const data = JSON.parse(m.data);
     if (data.snapshot) applySnapshot(data.snapshot);
     if (data.stats) updateStats(data.stats);
+    if (data.zones) updateZones(data.zones);
     (data.events || []).forEach((e) => {
       if (e.kind === "violation") addViolation(e);
       else if (e.kind === "gate") {
-        const vest = e.vest_code ? ` · áo số ${e.vest_code}` : "";
-        toast(e.direction === "in" ? `👤 ${e.employee_code} vào công trường${vest}`
-                                   : `👋 ${e.employee_code} ra khỏi công trường${vest}`, "ok");
+        toast(e.direction === "in" ? `👤 ${e.employee_code} vào công trường`
+                                   : `👋 ${e.employee_code} ra khỏi công trường`, "ok");
         if (!$("view-workers").hidden) loadAttendance();
       }
       else if (e.kind === "export") logExport(e);
       else if (e.kind === "system") toast(e.message, "ok");
-      else if (e.kind === "alert" && e.category === "burst") {
-        $("burst-message").textContent = e.message;
-        $("burst-modal").hidden = false;
-      }
       else if (e.kind === "alert") toast(e.message, "danger");
     });
   };
   ws.onclose = (ev) => {
-    // 1008 = hết phiên HOẶC license bị khoá -> về "/" để middleware quyết định
-    // (hiện trang "license hết hạn" hoặc chuyển sang đăng nhập).
+    // 1008 = hết phiên -> về "/" để middleware quyết định (chuyển sang đăng nhập).
     if (ev.code === 1008) { location.href = "/"; return; }
     $("conn-dot").className = "dot off"; $("conn-text").textContent = "Mất kết nối — thử lại...";
     setTimeout(connectWS, 2000);
@@ -355,7 +390,6 @@ function fillSettings() {
     b.classList.toggle("on", +b.dataset.v === st.detect_imgsz));
   $("sw-alarm").checked = st.alarm_sound;
   $("sw-evidence").checked = st.save_evidence;
-  $("throttle").value = st.violation_throttle_seconds;
   $("sw-early-warn").checked = !!st.early_warning_enabled;
   $("early-warn-sec").value = st.early_warning_seconds ?? 1.5;
   $("helmet-sec").value = st.helmet_missing_seconds;
@@ -364,13 +398,11 @@ function fillSettings() {
   $("cooldown-sec").value = st.violation_cooldown_seconds;
   // Đồng bộ ERP
   $("sw-erp").checked = !!st.erp_sync_enabled;
-  $("burst-limit").value = st.burst_violation_limit;
-  $("burst-window").value = st.burst_window_seconds;
   $("site-tz").value = st.site_time_zone || "";
   $("sw-gate-ppe").checked = !!st.gate_require_ppe;
   $("gate-ppe-wait").value = st.gate_ppe_wait_seconds ?? 5;
   $("scanner-identify-sec").value = st.scanner_identify_seconds ?? 3;
-  $("scanner-toggle-min").value = st.scanner_toggle_minutes ?? 5;
+  $("scanner-toggle-sec").value = st.scanner_toggle_seconds ?? 300;
   updateErpChip(snapshot.erp || {});
   loadErpFailures();
   $("scan-user").value ||= "admin";
@@ -387,12 +419,6 @@ function fillSettings() {
   $("retention-days").value = st.evidence_retention_days;
   $("disk-min").value = st.disk_min_free_gb;
   updateDisk(snapshot.disk);
-
-  // Telegram
-  $("sw-telegram").checked = st.telegram_enabled;
-  $("tg-chat").value = st.telegram_chat_id || "";
-  $("tg-gap").value = st.telegram_min_gap_seconds ?? 30;
-  $("tg-token").placeholder = st.telegram_token_set ? "•••••• (đã lưu — để trống nếu không đổi)" : "Bot token";
 
   // Báo cáo hằng ngày + email
   $("sw-daily-report").checked = st.daily_report_enabled;
@@ -517,7 +543,6 @@ $("settings-save").addEventListener("click", async () => {
   const body = {
     confidence_threshold: +$("conf-slider").value / 100,
     detect_imgsz: +document.querySelector("#imgsz-seg button.on").dataset.v,
-    violation_throttle_seconds: +$("throttle").value || 3,
     early_warning_enabled: $("sw-early-warn").checked,
     early_warning_seconds: +$("early-warn-sec").value || 1.5,
     helmet_missing_seconds: +$("helmet-sec").value || 10,
@@ -526,13 +551,11 @@ $("settings-save").addEventListener("click", async () => {
     violation_cooldown_seconds: +$("cooldown-sec").value || 60,
     // Đồng bộ ERP (bí mật chỉ đặt trong .env)
     erp_sync_enabled: $("sw-erp").checked,
-    burst_violation_limit: +$("burst-limit").value || 5,
-    burst_window_seconds: +$("burst-window").value || 600,
     site_time_zone: $("site-tz").value.trim() || "Asia/Ho_Chi_Minh",
     gate_require_ppe: $("sw-gate-ppe").checked,
     gate_ppe_wait_seconds: Math.min(30, Math.max(1, +$("gate-ppe-wait").value || 5)),
     scanner_identify_seconds: Math.min(15, Math.max(0, +$("scanner-identify-sec").value || 0)),
-    scanner_toggle_minutes: Math.min(240, Math.max(1, +$("scanner-toggle-min").value || 5)),
+    scanner_toggle_seconds: Math.min(14400, Math.max(5, +$("scanner-toggle-sec").value || 300)),
     alarm_sound: $("sw-alarm").checked,
     save_evidence: $("sw-evidence").checked,
     // Face ID
@@ -541,10 +564,6 @@ $("settings-save").addEventListener("click", async () => {
     // lưu trữ & ổ đĩa
     evidence_retention_days: +$("retention-days").value || 0,
     disk_min_free_gb: +$("disk-min").value || 5,
-    // Telegram (token chỉ gửi khi nhập mới — backend bỏ qua chuỗi rỗng)
-    telegram_enabled: $("sw-telegram").checked,
-    telegram_chat_id: $("tg-chat").value.trim(),
-    telegram_min_gap_seconds: +$("tg-gap").value || 0,
     // báo cáo hằng ngày + email
     daily_report_enabled: $("sw-daily-report").checked,
     daily_report_hour: Math.min(23, Math.max(0, +$("report-hour").value || 0)),
@@ -557,11 +576,10 @@ $("settings-save").addEventListener("click", async () => {
     report_email_from: $("email-from").value.trim(),
     report_email_to: $("email-to").value.trim(),
   };
-  const tok = $("tg-token").value.trim(); if (tok) body.telegram_bot_token = tok;
   const pw = $("smtp-pass").value.trim(); if (pw) body.smtp_password = pw;
   const r = await postSettings(body);
   if (!r) return;
-  $("tg-token").value = ""; $("smtp-pass").value = "";
+  $("smtp-pass").value = "";
   markSettingsSaved();
   toast("Đã lưu & áp dụng cài đặt.", "ok");
 });
@@ -585,16 +603,7 @@ async function postSettings(body) {
 }
 
 
-// ---------------------------------------------------------------- Telegram / báo cáo
-$("tg-test").addEventListener("click", async () => {
-  $("tg-status").textContent = "Đang gửi thử… (nhớ Lưu cài đặt trước nếu vừa đổi token).";
-  try {
-    const r = await (await fetch("/api/notify/test", { method: "POST" })).json();
-    $("tg-status").textContent = r.ok ? "✅ Đã gửi! Kiểm tra Telegram của bạn."
-      : "❌ Lỗi: " + (r.error || "kiểm tra token / chat ID.");
-  } catch { $("tg-status").textContent = "❌ Lỗi gửi thử."; }
-});
-
+// ---------------------------------------------------------------- báo cáo
 async function loadReports() {
   let items = [];
   try { items = (await (await fetch("/api/reports")).json()).reports || []; } catch { return; }
@@ -884,7 +893,7 @@ async function loadHistory() {
         <b>${TYPE_LABEL[v.type] || v.type} · ${esc(v.location || "")}</b>
         <small class="muted" style="display:block">
           ${String(v.ts).replace("T", " ").slice(0, 19)} ·
-          ${v.worker_name ? "👤 " + esc(v.worker_name) : v.vest_number ? "Áo số " + esc(v.vest_number) : "Người #" + v.person_id}
+          ${v.worker_name ? "👤 Gợi ý: " + esc(v.worker_name) : "Người #" + v.person_id}
           · ${Math.round((v.confidence || 0) * 100)}%
         </small>
       </div>
@@ -925,7 +934,6 @@ async function loadWorkers() {
         <div class="wcard-info">
           <div class="wcard-name">${esc(w.name)}</div>
           <div class="wcard-id">ERP #${w.user_id}</div>
-          <div class="wcard-sub">${w.vest_code ? "Đang mặc áo số " + esc(w.vest_code) : "Chưa gắn áo"}</div>
         </div>
       </div>`).join("");
   } catch (err) {
@@ -948,7 +956,7 @@ async function loadAttendance(day) {
     $("att-count").textContent = list.length;
     const tbody = $("att-tbody");
     if (!list.length) {
-      tbody.innerHTML = `<tr><td colspan="7" class="muted" style="text-align:center;padding:24px">Không có lượt qua cổng nào ngày ${targetDay}.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" class="muted" style="text-align:center;padding:24px">Không có lượt qua cổng nào ngày ${targetDay}.</td></tr>`;
       return;
     }
     tbody.innerHTML = list.map((r) => {
@@ -962,7 +970,6 @@ async function loadAttendance(day) {
           <td><b>${esc(r.employee_code || r.user_id)}</b><br><small class="muted">ERP #${r.user_id}</small></td>
           <td><b>${timeStr}</b></td>
           <td>${dir}</td>
-          <td>${esc(r.vest_code || "—")}</td>
           <td>${esc(r.camera || "—")}</td>
           <td><small class="muted">${esc(r.note || "")}</small></td>
         </tr>`;
@@ -1007,6 +1014,21 @@ $("erp-retry").addEventListener("click", async () => {
   $("erp-action-status").textContent = `Đã đưa ${r.requeued || 0} sự kiện vào hàng đợi gửi lại.`;
   loadErpFailures();
 });
+
+async function clearErp(what, question) {
+  if (!confirm(question)) return;
+  const r = await (await fetch("/api/erp/clear", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ what }),
+  })).json().catch(() => ({}));
+  $("erp-action-status").textContent = r.ok
+    ? `Đã xoá ${r.cleared} sự kiện khỏi hàng đợi ERP (lịch sử vi phạm trên máy vẫn còn).`
+    : "❌ " + (r.error || "Không xoá được.");
+  loadErpFailures();
+}
+$("erp-clear-failed").addEventListener("click", () => clearErp("failed",
+  "Xoá mọi sự kiện bị ERP từ chối? Chúng sẽ không được gửi lại. Lịch sử vi phạm trên máy vẫn giữ."));
+$("erp-clear-pending").addEventListener("click", () => clearErp("pending_violations",
+  "Xoá mọi VI PHẠM đang chờ gửi lên ERP? Chấm công và gắn áo đang chờ vẫn được giữ và gửi bình thường."));
 
 // ---------------------------------------------------------------- VẠCH CỔNG
 // 3 lần bấm: điểm A, điểm B của vạch, rồi 1 điểm phía TRONG công trường (toạ độ 0..1).
@@ -1056,7 +1078,6 @@ $("gate-canvas").addEventListener("click", (e) => {
 });
 $("gate-reset").addEventListener("click", () => { gatePts = []; drawGate(); });
 $("gate-close").addEventListener("click", () => { $("gate-modal").hidden = true; });
-$("burst-close").addEventListener("click", () => { $("burst-modal").hidden = true; });
 window.addEventListener("resize", () => { if (!$("gate-modal").hidden) drawGate(); });
 
 async function saveGateLine(line) {

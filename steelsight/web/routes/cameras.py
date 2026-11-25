@@ -1,5 +1,6 @@
 """Quét, thêm, sửa camera và vạch cổng."""
 import asyncio
+import zlib
 from typing import Optional
 
 import cv2
@@ -70,7 +71,9 @@ def _normalize_camera(spec: dict) -> Optional[dict]:
     url = str(spec.get("url") or spec.get("source") or "").strip()
     if not url:
         return None
-    return {"name": name or "Camera", "id": cam_id or f"CAM-{abs(hash(url)) % 10000}", "source": url}
+    # crc32, không dùng hash(): hash() của chuỗi đổi mỗi lần chạy Python -> cùng URL ra mã khác nhau.
+    return {"name": name or "Camera", "id": cam_id or f"CAM-{zlib.crc32(url.encode('utf-8')) % 10000}",
+            "source": url}
 
 
 def _camera_key(cam: dict) -> str:

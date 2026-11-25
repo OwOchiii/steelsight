@@ -94,10 +94,6 @@ if ($hasGpu) {
 Step 5 "Cai thu vien ung dung"
 & $VPY -m pip install -r (Join-Path $ROOT "requirements.txt")
 if ($LASTEXITCODE -ne 0) { Fail "Cai requirements.txt that bai." }
-# EasyOCR (doc so ao phan quang): --no-deps de KHONG keo opencv-python-headless/torch CPU
-# de len ban CUDA; phu thuoc con lai da co trong requirements.txt.
-& $VPY -m pip install --no-deps easyocr
-if ($LASTEXITCODE -ne 0) { Write-Host "[CANH BAO] Cai easyocr loi - tinh nang so ao se tat." -ForegroundColor Yellow }
 if ($hasGpu) {
     & $VPY -m pip install -r (Join-Path $ROOT "requirements-gpu.txt")
     if ($LASTEXITCODE -ne 0) { Fail "Cai requirements-gpu.txt that bai." }

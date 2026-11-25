@@ -4,10 +4,10 @@ Outbox — hàng đợi sự kiện bền vững (SQLite) chờ đẩy lên ERP.
 Mỗi sự kiện có một event_id UUID tạo MỘT LẦN lúc ghi vào outbox; phía ERP chèn với
 ON CONFLICT (event_id) DO NOTHING nên gửi lặp sau khi mất mạng không tạo bản ghi trùng.
 
-"Làn" (lane) xử lý ĐỘC LẬP và TUẦN TỰ trong từng làn:
-  db  : ghi CSDL Supabase (vi phạm, vào cổng, ra cổng). Thứ tự quan trọng: "ra" của một
-        công nhân phải đi sau "vào" của chính họ.
-  api : gọi REST API của ERP (cảnh báo dồn dập). ERP đang ngủ / sai key không chặn làn db.
+Sự kiện được xử lý TUẦN TỰ trong làn "db": ghi CSDL Supabase (vi phạm, vào cổng, ra cổng).
+Thứ tự quan trọng: "ra" của một công nhân phải đi sau "vào" của chính họ (SRS BR-74).
+Làn cũ "api" (cảnh báo dồn dập, bỏ theo CR-02) và "tg" (Telegram, đã bỏ) không còn dùng;
+sự kiện còn sót của chúng được xoá khi đồng bộ khởi động (discard_retired_lanes).
 
 Lỗi TẠM THỜI (mất mạng, timeout) -> giữ sự kiện ở đầu làn, thử lại với backoff.
 Lỗi VĨNH VIỄN (dữ liệu bị ERP từ chối) -> đánh dấu failed, chuyển sang sự kiện kế tiếp.
@@ -24,7 +24,8 @@ from sqlalchemy import and_, func, insert, select, update
 from steelsight.core import db
 
 _T = db.outbox
-LANES = ("db", "api")
+LANES = ("db",)
+RETIRED_LANES = ("api", "tg")
 
 
 class Outbox:
@@ -83,6 +84,27 @@ class Outbox:
         with self._engine.begin() as c:
             return c.execute(update(_T).where(_T.c.status == "failed")
                              .values(status="pending", next_try=0.0, done_at=None)).rowcount or 0
+
+    def clear(self, status: str, kind: Optional[str] = None) -> int:
+        """
+        Xoá hẳn sự kiện khỏi hàng đợi (không gửi nữa). Chỉ hàng đợi ERP — lịch sử vi phạm cục bộ
+        cho dashboard vẫn còn. status: "failed" | "pending"; kind: vd "violation" (None = mọi loại).
+        """
+        if status not in ("failed", "pending"):
+            raise ValueError(f"status không hợp lệ: {status}")
+        from sqlalchemy import delete
+        cond = [_T.c.status == status]
+        if kind:
+            cond.append(_T.c.kind == kind)
+        with self._engine.begin() as c:
+            return c.execute(delete(_T).where(and_(*cond))).rowcount or 0
+
+    def discard_retired_lanes(self) -> int:
+        """Xoá sự kiện chưa gửi của làn đã bỏ (cảnh báo dồn dập, Telegram) từ bản app cũ."""
+        from sqlalchemy import delete
+        with self._engine.begin() as c:
+            return c.execute(delete(_T).where(and_(_T.c.lane.in_(RETIRED_LANES),
+                                                   _T.c.status != "done"))).rowcount or 0
 
     def purge_done(self, older_than_days: int = 7) -> int:
         from datetime import timedelta

@@ -78,16 +78,33 @@ def test_violation_insert_and_retry_is_a_no_op(erp):
             return (None, 1)
     conn = FakeConn(script)
     item = {"kind": "violation", "event_id": "e1",
-            "payload": {"camera_code": "CAM-B2", "violation_type": "NO_HARD_HAT",
+            "payload": {"camera_code": "CAM-B2", "violation_type": "NO_HARD_HAT_AND_VEST",
                         "detected_at": "2026-11-06T09:30:00+07:00", "confidence": 61.0,
-                        "snapshot_path": "violations/x.jpg", "link_event_id": "l1"}}
+                        "snapshot_path": "violations/x.jpg", "suggested_user_id": 7,
+                        "suggestion_similarity": 0.612}}
     erp.apply(conn, item)
     assert kinds(conn) == ["SQL_EXISTS[violation]", "SQL_VIOLATION"]
     _, params = conn.log[1]
-    assert params["event_id"] == "e1" and params["link_event_id"] == "l1"
+    assert params["event_id"] == "e1" and params["violation_type"] == "NO_HARD_HAT_AND_VEST"
+    assert params["suggested_user_id"] == 7 and params["suggestion_similarity"] == 0.612
     conn.log.clear()
     erp.apply(conn, item)                        # retry after a lost confirmation
     assert kinds(conn) == ["SQL_EXISTS[violation]"]
+
+
+def test_violation_sql_sends_a_suggestion_never_a_person():
+    # BR-47 / BR-48 and CR-01: no user_id, no ppe_linking; the ERP starts it PENDING_REVIEW.
+    assert "suggested_user_id" in sync.SQL_VIOLATION and "suggestion_similarity" in sync.SQL_VIOLATION
+    assert "user_id," not in sync.SQL_VIOLATION.replace("suggested_user_id,", "")
+    assert "ppe_linking" not in sync.SQL_VIOLATION
+
+
+def test_an_old_queued_violation_with_a_person_sends_it_as_a_suggestion(erp):
+    conn = FakeConn(lambda sql, params: (None, 1))
+    erp.apply(conn, {"kind": "violation", "event_id": "e0", "payload": {
+        "camera_code": "CAM-B2", "violation_type": "NO_VEST", "user_id": 9, "link_event_id": "l1"}})
+    params = conn.log[1][1]
+    assert params["suggested_user_id"] == 9 and "user_id" not in params
 
 
 def test_unknown_camera_is_a_permanent_error(erp):
@@ -100,42 +117,27 @@ def test_unknown_camera_is_a_permanent_error(erp):
                                      "payload": {"camera_code": "CAM-ZZ"}})
 
 
-def test_gate_in_closes_old_visit_moves_the_link_then_checks_in(erp):
-    def script(sql, params):
-        if sql == sync.SQL_VEST_ID:
-            return ((42,), 1)
-        if sql == sync.SQL_LINK_BY_EVENT:
-            return ((501,), 1)
-        return (None, 1)
-    conn = FakeConn(script)
-    erp.apply(conn, {"kind": "gate_in", "event_id": "c1", "payload": {
-        "user_id": 7, "at": "2026-11-06T07:55:00+07:00", "vest_code": "12",
-        "link_event_id": "l1", "camera_code": "CAM-GATE", "face_similarity": 62.0}})
-    assert kinds(conn) == ["SQL_EXISTS[check_in]", "SQL_CLOSE_STALE", "SQL_CLOSE_OPEN_VISIT",
-                           "SQL_VEST_ID", "SQL_END_LINKS", "SQL_INSERT_LINK",
-                           "SQL_LINK_BY_EVENT", "SQL_INSERT_CHECK_IN"]
-    assert conn.log[1][1] == ("Asia/Ho_Chi_Minh",)
-    assert conn.log[3][1] == ("12",)
-    check_in = conn.log[-1][1]
-    assert check_in["link_id"] == 501 and check_in["user_id"] == 7 and check_in["event_id"] == "c1"
-    assert conn.commits == 1
-
-
-def test_gate_in_with_unknown_vest_checks_in_without_a_link(erp):
+def test_gate_in_closes_old_visit_then_checks_in(erp):
     conn = FakeConn(lambda sql, params: (None, 1))
-    erp.apply(conn, {"kind": "gate_in", "event_id": "c2", "payload": {
-        "user_id": 7, "at": "2026-11-06T07:55:00+07:00", "vest_code": "99",
-        "link_event_id": "l2", "camera_code": "CAM-GATE", "face_similarity": 50.0}})
-    assert "SQL_INSERT_LINK" not in kinds(conn)
-    assert "SQL_END_LINKS" in kinds(conn)          # the worker's old link still ends
-    assert conn.log[-1][1]["link_id"] is None
+    erp.apply(conn, {"kind": "gate_in", "event_id": "c1", "payload": {
+        "user_id": 7, "at": "2026-11-06T07:55:00+07:00", "camera_code": "CAM-GATE",
+        "face_similarity": 62.0, "missing_ppe": ["helmet"]}})
+    assert kinds(conn) == ["SQL_EXISTS[check_in]", "SQL_CLOSE_STALE", "SQL_CLOSE_OPEN_VISIT",
+                           "SQL_INSERT_CHECK_IN"]
+    assert conn.log[1][1] == ("Asia/Ho_Chi_Minh",)
+    check_in = conn.log[-1][1]
+    assert check_in["user_id"] == 7 and check_in["event_id"] == "c1"
+    assert check_in["shift_early"] == "60 minutes"          # BR-30
+    assert "link_id" not in check_in and "ppe_linking" not in sync.SQL_INSERT_CHECK_IN
+    assert conn.commits == 1
+    assert erp.outbox.counts()["pending"] == 0              # no message queued: the ERP notifies
 
 
-def test_gate_out_checks_out_and_unlinks(erp):
+def test_gate_out_checks_out(erp):
     conn = FakeConn(lambda sql, params: (None, 1))
     erp.apply(conn, {"kind": "gate_out", "event_id": "o1",
                      "payload": {"user_id": 7, "at": "2026-11-06T11:30:00+07:00"}})
-    assert kinds(conn) == ["SQL_CHECK_OUT", "SQL_UNLINK"]
+    assert kinds(conn) == ["SQL_CHECK_OUT"]
 
 
 def test_drain_marks_rejected_rows_failed_and_keeps_going(erp):
@@ -162,25 +164,22 @@ def test_drain_keeps_the_event_when_the_network_drops(erp):
     assert counts["pending"] == 1 and counts["failed"] == 0
 
 
-def test_reference_refresh_loads_gallery_and_links_only_when_outbox_is_empty(erp):
+def test_reference_refresh_loads_cameras_and_gallery_only(erp):
     got = {}
     erp.on_gallery = lambda rows: got.setdefault("gallery", rows)
-    erp.on_links = lambda rows: got.setdefault("links", rows)
 
     def script(sql, params):
         if sql == sync.SQL_REF_CAMERAS:
-            return ([("CAM-GATE", 1, 3)], 1)
-        if sql == sync.SQL_REF_VESTS:
-            return ([(42, "V-012")], 1)
+            return ([("CAM-GATE", 1, 3, "Cổng chính")], 1)
         if sql == sync.SQL_REF_GALLERY:
             return ([(7, "W007", "Trần Văn Bảy", "[" + ",".join(["0.1"] * 512) + "]")], 1)
-        if sql == sync.SQL_REF_LINKS:
-            return ([(501, None, "V-012", 7, "W007", None)], 1)
-    erp.outbox.put("gate_out", {"user_id": 9, "at": "2026-11-06T11:31:00+07:00"})
-    erp.refresh_reference(FakeConn(script))
-    assert erp.ref.has_camera("CAM-GATE") and erp.ref.vest("12")["id"] == 42
+        return pytest.fail(f"unexpected query: {sql}")
+    conn = FakeConn(script)
+    erp.refresh_reference(conn)
+    assert erp.ref.has_camera("CAM-GATE")
+    assert erp.ref.cameras["CAM-GATE"]["zone_name"] == "Cổng chính"
     assert got["gallery"][0][:3] == (7, "W007", "Trần Văn Bảy") and len(got["gallery"][0][3]) == 512
-    assert "links" not in got                     # pending gate event: ERP links are stale
+    assert not any("ppe_" in sql for sql, _ in conn.log)    # CR-01
 
 
 def test_gallery_falls_back_to_employee_code_without_full_name_grant(erp):
@@ -236,9 +235,15 @@ def test_rejected_checkout_photo_still_checks_out(erp, monkeypatch):
     assert conn.commits == 1
 
 
+def test_evidence_bucket_matches_the_erp():
+    from steelsight.core import config
+    assert config.SNAPSHOT_BUCKET == "evidence-photos"
+    assert config._SECRET_ENV["SUPABASE_EVIDENCE_BUCKET"] == "SNAPSHOT_BUCKET"
+
+
 def test_upload_creates_the_snapshot_bucket_once(erp, cfg, tmp_path, monkeypatch):
     cfg(SUPABASE_URL="https://ref.supabase.co", SUPABASE_SERVICE_KEY="k",
-        SNAPSHOT_BUCKET="detection-snapshots")
+        SNAPSHOT_BUCKET="evidence-photos")
     photo = tmp_path / "a.jpg"
     photo.write_bytes(b"jpg")
     calls = []
@@ -251,7 +256,67 @@ def test_upload_creates_the_snapshot_bucket_once(erp, cfg, tmp_path, monkeypatch
     monkeypatch.setattr(sync, "_http", fake_http)
     erp._upload(str(photo), "check-ins/2026-11-06/e1.jpg")
     erp._upload(str(photo), "check-ins/2026-11-06/e2.jpg")
-    assert calls[:2] == [("GET", "https://ref.supabase.co/storage/v1/bucket/detection-snapshots"),
+    assert calls[:2] == [("GET", "https://ref.supabase.co/storage/v1/bucket/evidence-photos"),
                          ("POST", "https://ref.supabase.co/storage/v1/bucket")]
     assert [m for m, _ in calls].count("GET") == 1
-    assert calls[-1][1].endswith("/storage/v1/object/detection-snapshots/check-ins/2026-11-06/e2.jpg")
+    assert calls[-1][1].endswith("/storage/v1/object/evidence-photos/check-ins/2026-11-06/e2.jpg")
+
+
+def test_gallery_refresh_is_not_starved_by_a_failing_queue(erp, cfg, monkeypatch):
+    """Hàng đợi vi phạm gặp lỗi mạng (vd tải ảnh lên Storage) vẫn phải nạp gallery khuôn mặt."""
+    from steelsight.erp.sync import TransientError
+    cfg(ERP_SYNC_ENABLED=True)
+    monkeypatch.setattr("steelsight.core.config.erp_configured", lambda: True)
+    calls = []
+    monkeypatch.setattr(erp, "_connect", lambda: object())
+    monkeypatch.setattr(erp, "_timers", lambda conn: calls.append("timers"))
+
+    def drain(conn):
+        calls.append("drain")
+        erp._stop.set()                       # chỉ chạy một vòng
+        raise TransientError("mạng: WinError 10054")
+
+    monkeypatch.setattr(erp, "_drain_db", drain)
+    erp._db_loop()
+    assert calls == ["timers", "drain"]
+
+
+def test_an_old_queued_vest_fix_is_dropped_without_touching_the_erp(erp):
+    conn = FakeConn(lambda sql, params: pytest.fail("no SQL for a vest fix (CR-01)"))
+    erp.apply(conn, {"kind": "vest_fix", "event_id": "f1", "payload": {
+        "user_id": 7, "vest_code": "3", "at": "2026-11-17T08:01:00+07:00", "link_event_id": "l9"}})
+    assert conn.log == []
+
+
+def test_start_discards_burst_alerts_and_telegram_messages_of_the_old_app(erp, monkeypatch):
+    from datetime import datetime
+    from sqlalchemy import insert
+    from steelsight.core import db
+    with erp.outbox._engine.begin() as c:
+        for lane, kind in (("api", "alert"), ("tg", "telegram")):
+            c.execute(insert(db.outbox).values(event_id=f"old-{lane}", lane=lane, kind=kind,
+                                               payload="{}", created_at=datetime.now(),
+                                               status="pending", next_try=0.0, attempts=0))
+    erp.outbox.put("gate_out", {"user_id": 7, "at": "2026-11-06T11:30:00+07:00"})
+    monkeypatch.setattr(erp, "_db_loop", lambda: None)
+    erp.start()
+    erp.stop()
+    assert erp.outbox.counts()["pending"] == 1 and erp.outbox.pending("db") == 1
+    assert sync.ErpSync.__dict__.get("_api_loop") is None
+    assert sync.ErpSync.__dict__.get("_telegram_loop") is None
+
+
+def test_gate_payload_carries_the_missing_ppe(engine, cfg):
+    from steelsight.gate.monitor import GateLine, GateMonitor
+    from steelsight.people.identity import LinkBook
+    cfg(GATE_LINE_MARGIN=0.02, GATE_IDENTIFY_SECONDS=8.0, GATE_REPEAT_SECONDS=30.0,
+        GATE_REQUIRE_PPE=True, GATE_PPE_WAIT_SECONDS=5.0)
+    items = []
+    out = type("O", (), {"put": lambda self, kind, payload, lane="db", event_id=None: items.append(payload)})()
+    g = GateMonitor(0, "Gate", "CAM-GATE", GateLine((0.5, 0.0), (0.5, 1.0), inside=(0.8, 0.5)),
+                    LinkBook(engine), outbox=out)
+    for k, x in enumerate([200, 450, 700]):
+        g.process([((x - 50, 300, x + 50, 900), 1)], {1: {"worker_id": "7", "score": 0.6}}, {}, None,
+                  k * 0.1, frame_size=(1000, 1000), ppe_by_pid={1: {"vest": 0.9}})
+    g.process([((650, 300, 750, 900), 1)], {}, {}, None, 8.5, frame_size=(1000, 1000))   # PPE wait over
+    assert items[0]["missing_ppe"] == ["helmet"]

@@ -1,11 +1,11 @@
 # SteelSight — BẢN DEMO / TEST MODEL
 
 ⚠️ **KHÔNG dùng bản này để giao khách.** Đây là bản clone từ `SteelSight-Customer`
-dùng để demo và test nhanh các model mới. Toàn bộ đăng nhập & license đã được TẮT.
+dùng để demo và test nhanh các model mới. Đăng nhập đã được TẮT.
 
 ## Đã thay đổi so với bản gốc
-- `steelsight/web/app.py` → `auth_guard`: cho mọi request đi thẳng (bỏ qua đăng nhập + license).
-- `steelsight/web/routes/live.py` → `ws`: WebSocket bỏ kiểm tra phiên + license.
+- `steelsight/web/app.py` → `auth_guard`: cho mọi request đi thẳng (bỏ qua đăng nhập).
+- `steelsight/web/routes/live.py` → `ws`: WebSocket bỏ kiểm tra phiên đăng nhập.
 - `steelsight/web/static/app.js` → bỏ cổng đăng nhập phía giao diện (không redirect `/login`).
 
 ## Chạy

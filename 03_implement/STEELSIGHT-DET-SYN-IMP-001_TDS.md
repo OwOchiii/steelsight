@@ -12,7 +12,7 @@
 | **Reviewed by** | `[ ] Pending — Tech Lead` |
 | **DPO Sign-off** | `[ ] Pending` *(**required**: biometric data)* |
 | **Approved by** | `[ ] Pending — Principal Architect` |
-| **Last Review** | `2026-11-09` |
+| **Last Review** | `2026-11-17` |
 | **Based on EDS** | `v2.0` |
 
 ---
@@ -25,6 +25,7 @@
 |------|-----------------|-------------------|
 | 2026-11-09 | Claude Code (Opus 5.5) — documentation | Tạo tài liệu lần đầu, from the code as built after the package refactor |
 | 2026-11-09 | Claude Code (Opus 5.5) — documentation | v1.1: rebuilt from the source code. Added class diagrams and missing diagrams, Gherkin scenarios, separate NFR tables, module-specific deployment, verification and error sections |
+| 2026-11-17 | Claude Code (Opus 5.5) — documentation | Reference data before the queue and camera-gated violations (ADR-119), `Outbox.clear`, the `vest_fix` event and `_vest_fix` handler (ADR-120), gallery copy after each sync (ADR-117) |
 
 ---
 
@@ -91,6 +92,13 @@
 | ADR-108 | Decision | ERP writes go through a local SQLite outbox with ordered lanes | see ADR | — | [ADR-108](../02_design/adr/ADR-108_sqlite-outbox-with-ordered-lanes.md) |
 | ADR-109 | Decision | Detection creates stable event IDs for every ERP write | see ADR | — | [ADR-109](../02_design/adr/ADR-109_stable-event-ids-from-the-producer.md) |
 | ADR-110 | Decision | Detection connects as a limited role and writes only granted columns | see ADR | — | [ADR-110](../02_design/adr/ADR-110_least-privilege-column-grants-for-detection.md) |
+| BR-SYN-009 | Business Rule | Reference data loads before queued events | `ErpSync._db_loop` | — | ADR-119 |
+| BR-SYN-010 | Business Rule | Violations only from cameras with a known ERP code | `AppState._erp_camera_code` | — | ADR-119 |
+| BR-SYN-011 | Business Rule | Clear rejected events or pending violations, never pending attendance | `Outbox.clear` | — | ADR-119 |
+| BR-SYN-012 | Business Rule | Gallery copied to disk after each sync | `GalleryCache.save` | Luật 91/2025 — biometric | ADR-117 |
+| ADR-117 | Decision | Offline copy of the face gallery | see ADR | — | [ADR-117](../02_design/adr/ADR-117_offline-face-gallery-cache.md) |
+| ADR-119 | Decision | Reference data first; violations only from known cameras | see ADR | — | [ADR-119](../02_design/adr/ADR-119_reference-first-and-camera-gated-violations.md) |
+| ADR-120 | Decision | Manual vest number correction | see ADR | — | [ADR-120](../02_design/adr/ADR-120_manual-vest-number-correction.md) |
 
 ---
 

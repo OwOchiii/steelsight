@@ -2,14 +2,15 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from steelsight.erp.mapping import (BurstCounter, aware, box_pct, confidence_pct, erp_types,
-                                    row_event_id, vest_key, violation_rows)
+from steelsight.erp.mapping import (aware, box_pct, confidence_pct, erp_types, row_event_id,
+                                    similarity, vest_key, violation_rows)
 
 
 def test_types_map_to_erp_enum():
+    # SRS BR-45 / CR-06: both items missing is ONE violation, NO_HARD_HAT_AND_VEST.
     assert erp_types("missing_helmet") == ("NO_HARD_HAT",)
     assert erp_types("missing_vest") == ("NO_VEST",)
-    assert erp_types("missing_both") == ("NO_HARD_HAT", "NO_VEST")
+    assert erp_types("missing_both") == ("NO_HARD_HAT_AND_VEST",)
     assert erp_types("intruder") == ("NO_VEST",)
     with pytest.raises(ValueError):
         erp_types("no_gloves")
@@ -52,39 +53,32 @@ def _rows(local_type="missing_both", **kw):
     return violation_rows(**args)
 
 
-def test_missing_both_becomes_two_rows_with_stable_ids_and_one_photo():
+def test_missing_both_becomes_one_row_with_a_stable_id():
     rows = _rows()
-    assert [p["violation_type"] for _, p in rows] == ["NO_HARD_HAT", "NO_VEST"]
+    assert [p["violation_type"] for _, p in rows] == ["NO_HARD_HAT_AND_VEST"]
     ids = [eid for eid, _ in rows]
-    assert len(set(ids)) == 2
-    assert ids == [eid for eid, _ in _rows()]        # retry-safe: same input, same ids
-    assert ids[0] == row_event_id("11111111-2222-3333-4444-555555555555", "NO_HARD_HAT")
-    paths = {p["snapshot_path"] for _, p in rows}
-    assert paths == {"violations/2026-11-06/11111111-2222-3333-4444-555555555555.jpg"}
+    assert ids == [eid for eid, _ in _rows()]        # retry-safe: same input, same id
+    assert ids[0] == row_event_id("11111111-2222-3333-4444-555555555555", "NO_HARD_HAT_AND_VEST")
+    assert rows[0][1]["snapshot_path"] == "violations/2026-11-06/11111111-2222-3333-4444-555555555555.jpg"
 
 
 def test_violation_row_contents():
-    (_, p), = _rows("missing_helmet", user_id="7", link_event_id="abc")
+    (_, p), = _rows("missing_helmet", suggested_user_id="7", suggestion_similarity=0.61234)
     assert p["camera_code"] == "CAM-B2"
     assert p["confidence"] == 61.0
     assert p["box_x"] == 10.0 and p["box_h"] == 80.0
-    assert p["user_id"] == 7 and p["link_event_id"] == "abc" and p["link_id"] is None
+    # BR-47 / BR-48: the person is only a suggestion with its similarity; never user_id.
+    assert p["suggested_user_id"] == 7 and p["suggestion_similarity"] == 0.612
+    assert "user_id" not in p and "link_id" not in p and "link_event_id" not in p
     assert datetime.fromisoformat(p["detected_at"]).tzinfo is not None
 
 
-def test_burst_counter_alerts_once_per_window():
-    b = BurstCounter(window_seconds=60, limit=3)
-    assert b.add("CAM-B2", 0) is None
-    assert b.add("CAM-B2", 10) is None
-    alert = b.add("CAM-B2", 20)
-    assert alert == {"violationCount": 3, "windowSeconds": 60, "cameraCode": "CAM-B2"}
-    assert b.add("CAM-B2", 30) is None                # quiet for the rest of the window
-    assert b.add("CAM-A1", 30) is None                # cameras count separately
-    assert b.add("CAM-B2", 85) is None                # 0, 10, 20 expired -> [30, 85]
-    assert b.add("CAM-B2", 86)["violationCount"] == 3  # [30, 85, 86], a window after the alert
-    assert b.add("CAM-B2", 300) is None               # old hits expired
+def test_no_suggestion_means_no_similarity():
+    (_, p), = _rows("missing_vest", suggestion_similarity=0.9)
+    assert p["suggested_user_id"] is None and p["suggestion_similarity"] is None
 
 
-def test_burst_counter_counts_both_rows():
-    b = BurstCounter(window_seconds=60, limit=2)
-    assert b.add("CAM-B2", 0, count=2)["violationCount"] == 2
+def test_similarity_is_clamped_to_zero_one():
+    assert similarity(1.2) == 1.0
+    assert similarity(-0.1) == 0.0
+    assert similarity(None) is None

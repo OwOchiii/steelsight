@@ -138,10 +138,11 @@ Format: **ID** — rule — *enforced at*.
 | BR-ATT-004 | Late: arriving more than the team's grace period after the shift starts. Lateness within the grace period is made up at the end of the shift; the required check-out is `shift end + min(minutes late, grace)`. Times compare in whole minutes. Workers with no team use `LATE_AFTER_MINUTES` (15). | `AttendanceRules.assess()` |
 | BR-ATT-005 | Early: checking out before the required check-out. An estimated (auto-closed) check-out is never judged early; a visit still on site can be late but not early. | `AttendanceRules.assess()`, `VisitStatus` |
 | BR-ATT-006 | A visit nobody checked out of closes once its day has ended: at the shift's end, or at site midnight when it has no shift (cancelled shifts count as none). It is marked `auto_closed`. | `close_stale_check_ins(text)` (V7), called by detection |
-| BR-ATT-007 | Only `CHECKIN_EDIT` (HSE, Admin) adds or corrects a visit by hand. A correction clears `auto_closed`. A stale form fails, even when only plain SQL changed the visit. | `CheckInService.recordManual/correct`, `bump_check_in_version()` (V5) |
+| BR-ATT-007 | Only `CHECKIN_EDIT` (HSE, Admin) adds or corrects a visit by hand. A correction clears `auto_closed` and records the old and new values in `check_in_correction`. A stale form fails, even when only plain SQL changed the visit. | `CheckInService.recordManual/correct`, `bump_check_in_version()` (V5), `check_in_correction` (V12) |
 | BR-ATT-008 | Visits are visible as own (`CHECKIN_READ_OWN`), team (`CHECKIN_READ_TEAM`, the team you lead) or all (`CHECKIN_READ_ALL`). | `CheckInService.list*` |
-| BR-ATT-009 | A worker has one enrolment row. A new face photo resets it to PENDING and clears the old vector and model, in the same transaction as the photo path. | `FaceEmbeddingRepository.queueForEnrolment()` |
+| BR-ATT-009 | A worker has one enrolment row per angle (FRONT, and optionally LEFT and RIGHT, since V14). A new photo for an angle resets that row to PENDING and clears its old vector and model, in the same transaction as the photo path. | `FaceEmbeddingRepository.queueForEnrolment()` |
 | BR-ATT-010 | Soft-deleting a user erases their face embedding in the same transaction; the old photo file is removed only after commit. | `trg_user_erase_embedding`, `UserService.removeFacePhotoAfterCommit()` |
+| BR-ATT-011 | Extra LEFT and RIGHT face photos need a FRONT photo first and are for Admin only. Changing or removing one, and deleting the account, lock the worker's row so they run one after another. The list status comes from the FRONT photo. | `UserService.changeFaceAngle/removeFaceAngle/softDelete`, `AppUserRepository.requireForUpdate` |
 
 ### 3.4 PPE — PPE & Safety
 
@@ -185,7 +186,7 @@ Format: **ID** — rule — *enforced at*.
 | ID | Rule | Enforced at |
 |----|------|-------------|
 | BR-RPT-001 | A team leader exports their own team's WORKER-role members; `REPORT_EXPORT_ALL` (Admin) exports every worker. A leader with no team is refused. | `MonthlyReportService.scopeOf()` |
-| BR-RPT-002 | The month must have started; with none chosen, last month. The running month is counted up to now. | `MonthlyReportService.period()`, `ReportController.monthOf()` |
+| BR-RPT-002 | The month must have started; with none chosen, last month. The running month is counted up to now. A month that can't be exported goes back to the Team page with the reason. | `MonthlyReportService.period()`, `ReportController.monthOf()` |
 | BR-RPT-003 | Violation counts leave out OVERTURNED; DISPUTED ones are counted and also shown as awaiting a decision. | `MonthlyReportService.build()` |
 | BR-RPT-004 | A non-cancelled shift counts as worked if a visit is linked to it or overlaps it; a shift that has ended with neither is a no-show. | `MonthlyReportService.build()` SQL |
 | BR-RPT-005 | Hours worked are the sum of closed visits' lengths, to 2 decimals. | `MonthlyReportService.row()` |
@@ -195,7 +196,7 @@ Format: **ID** — rule — *enforced at*.
 
 | ID | Rule | Enforced at |
 |----|------|-------------|
-| BR-STO-001 | A photo must be JPEG, PNG or WebP, judged by its first bytes, and under 5 MB. | `PhotoFormat.extensionOf()`, `spring.servlet.multipart.max-file-size` |
+| BR-STO-001 | A photo must be JPEG, PNG or WebP, judged by its first bytes, and 5 MB or smaller. The app checks the size, so the form shows the problem; the browser checks it first, and the container only refuses uploads over a 20 MB ceiling. | `PhotoFormat.extensionOf()`, `PhotoStorage.MAX_BYTES`, `app.js`, `spring.servlet.multipart.*` |
 | BR-STO-002 | Stored names are random UUIDs; only names matching `[A-Za-z0-9][A-Za-z0-9._-]{0,99}` without `..` are loaded or deleted. | `PhotoFormat.isStoredName()`, `LocalPhotoStorage.resolve()` |
 | BR-STO-003 | Face photos and ticket photos are kept apart (folder or bucket); one bucket for both is refused at startup. | `PhotoAlbum`, `SupabasePhotoStorage` constructor |
 | BR-STO-004 | Browsers get photos only through ERP endpoints after the owning record's permission check, with `Cache-Control: no-store`. | `TicketController.photo()`, `TeamController.facePhoto()` |
@@ -209,11 +210,12 @@ Format: **ID** — rule — *enforced at*.
 | BR-PLT-001 | Flyway alone changes the schema; Hibernate only validates. Row Level Security is switched on for every public table after each migrate. | `ddl-auto: validate`, `afterMigrate__enable_rls.sql` |
 | BR-PLT-002 | Each request gets one log line with method, path, status, user and time, and every line in the request carries its request ID. Query strings, form bodies and passwords are never logged. | `RequestLogFilter`, `SignInLog`, `PageController.submit()` |
 | BR-PLT-003 | Every browser form needs a CSRF token; the API is stateless and has none. | Spring Security defaults, `SecurityConfig` |
-| BR-PLT-004 | Failures show an error page with the right status: 400 rule, 403 denied, 404 not found, 409 stale edit, 413 upload too large, 500 bug with a reference to quote. | `PageExceptionHandler` |
+| BR-PLT-004 | Failures that aren't the person's mistake to fix show an error page with the right status: 403 denied (or "page has expired" for a failed CSRF check), 404 not found, 413 upload over the ceiling, 500 bug with a reference to quote. Pages never get JSON; only `/api/` does. | `PageExceptionHandler`, `PageErrorController`, `MultipartLimitFilter` |
 | BR-PLT-005 | Times are stored in UTC and shown, entered and grouped in the site time zone. | `hibernate.jdbc.time_zone: UTC`, `SiteTime` |
 | BR-PLT-006 | English and Vietnamese have the same keys; every message written in the code has a Vietnamese translation. The choice is kept in a cookie for a year. | `TranslationsTest`, `LocaleConfig`, `Display.message()` |
 | BR-PLT-007 | Only `/actuator/health` is exposed, publicly and without details. | `management.endpoints.web.exposure.include: health` |
-| BR-PLT-008 | `app_user`, `shift`, `check_in`, `violation` and `ticket` carry a version; an edit from a stale form fails with 409. | `@Version`, `Versioned`, `StaleEditException` |
+| BR-PLT-008 | `app_user`, `shift`, `check_in`, `violation` and `ticket` carry a version; an edit from a stale form fails with 409 and shows the form again with what was typed. | `@Version`, `Versioned`, `StaleEditException`, `PageController.submit()` |
+| BR-PLT-009 | A mistake is shown on the page where it was made: a form shows itself again with the problem and what was typed; a button, or a POST whose value can't be read, goes back to its page with the problem as a notice. Going back uses only the path and query of the Referer. Text is measured with line breaks counted once, as the browser counts them. | `PageController.submit/attempt`, `PageExceptionHandler.backOrPage`, `SamePage`, `Text` |
 
 ---
 
@@ -276,6 +278,8 @@ Format: **ID** — rule — *enforced at*.
 | [ADR-022](adr/ADR-022_notifications-store-no-text.md) | Notifications store no text | NTF |
 | [ADR-023](adr/ADR-023_hosting-render-and-supabase.md) | Host on Render (container) and Supabase (database, storage) | PLT |
 | [ADR-024](adr/ADR-024_request-id-logging-without-personal-data.md) | One log line per request with a request ID and no personal data | PLT |
+| [ADR-025](adr/ADR-025_mistakes-shown-where-they-were-made.md) | A mistake is shown on the page where it was made, and never as raw JSON | PLT, STO (all) |
+| [ADR-026](adr/ADR-026_face-photos-from-several-angles.md) | A worker can have face photos from several angles, one queue row per angle | ATT, IAM |
 
 ---
 
@@ -294,6 +298,6 @@ These come up again in the Test-Specs' *Logic Issues* sections. None has been fi
 | G7 | The ERP never calls `close_stale_check_ins()`. While the detection service is off, forgotten visits stay open and block that worker's next check-in. | `V7__auto_close_after_the_day_ends.sql` | ATT |
 | G8 | Some services load the record before checking permission (`ViolationService.get`, `TeamService.setLateAfterMinutes`), so a missing ID answers 404 and an existing one 403, which reveals which IDs exist. | `ppe/service/ViolationService.java`, `scheduling/service/TeamService.java` | PPE, SCH |
 | G9 | The first admin from `AdminBootstrap` isn't asked to change the bootstrap password. | `security/AdminBootstrap.java` | IAM |
-| G10 | `springdoc-openapi` is in `pom.xml` but unused; the alert API has no published contract. | `pom.xml` | NTF |
+| G10 | The alert API has no published contract. `springdoc-openapi` was removed because it served Swagger to every signed-in user. | `api/DetectionAlertController.java` | NTF |
 | G11 | No consent record exists for face enrolment, though the schema comment says the embedding is deleted when a worker "withdraws consent". | `V1__init_schema.sql` | ATT, IAM |
 | G12 | Workers hold `CHECKIN_READ_OWN`, but no page shows a worker their own visits; `CheckInService.listOwn/listTeam/listOnSite` are unused. | `attendance/service/CheckInService.java` | ATT |

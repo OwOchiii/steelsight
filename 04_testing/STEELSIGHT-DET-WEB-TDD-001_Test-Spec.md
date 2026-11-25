@@ -30,7 +30,8 @@
 
 | Ngày | Người thực hiện | Nội dung thay đổi |
 |------|-----------------|-------------------|
-| `2026-11-09` | `Claude Code (Opus 5.5)` | Khởi tạo tài liệu — TDD spec cho Web & Licensing |
+| `2026-11-09` | `Claude Code (Opus 5.5)` | Khởi tạo tài liệu — TDD spec cho Web & Access |
+| `2026-11-17` | `Claude Code (Opus 5.5)` | Added WEB-TC-010 and WEB-TC-011 for ADR-121 |
 
 ---
 
@@ -55,7 +56,7 @@
 | Field | Value |
 |-------|-------|
 | **Feature / Gap ID** | `WEB` (existing) |
-| **Module** | `WEB — Web & Licensing` |
+| **Module** | `WEB — Web & Access` |
 | **Spec gốc** | `STEELSIGHT-DET-WEB-IMP-001` |
 | **Priority** | 🟠 P1 |
 | **Sprint** | `Not defined` |
@@ -84,8 +85,8 @@
 | L1 | Docs cite flat modules such as `steelsight/gate.py` | Code moved to packages ([ADR-101](../02_design/adr/ADR-101_packages-by-purpose-and-routed-web-layer.md)) | Tests import the new paths |
 | L2 | Requirements doc said 38 tests | The suite has 60 passing cases | Status is taken from the 60-case run |
 | L3 | Docs imply roles apply | `ROLES` exists, but no route checks a role | WEB tests cover sessions only |
-| L4 | `list_users`, `delete_user`, `change_password`, `set_role` look reachable | No route calls them (admin was moved to the vendor app) | Not tested through the API |
-| L5 | "Licence never replaces an admin" | True for `activate_offline`; the online path's `_provision_user` calls `upsert_provisioned`, which replaces the row | WEB-TC-004 is offline only; online flagged |
+| L4 | `list_users`, `delete_user`, `change_password`, `set_role` look reachable | No route calls them | Not tested through the API |
+| L5 | "Setup never replaces an admin" | `/api/setup` checks `needs_setup()` before `create_user`, and `create_user` refuses an existing username | WEB-TC-004 covers it |
 | L6 | `/api/cameras` looks safe | Returns `source` including RTSP passwords | WEB-TC-007 fails today |
 | L7 | `/api/violations?limit=` is capped | `min(limit, 1000)`, but a negative value is passed through | Noted |
 
@@ -96,7 +97,7 @@
 ### TDS-01 — Scope / Phạm vi
 
 ```
-WEB covers: `steelsight/web/*`, `steelsight/licensing/*`
+WEB covers: `steelsight/web/*`
 Existing test sources: none yet
 Runner: pytest, no GPU or database needed
 ```
@@ -116,7 +117,7 @@ Runner: pytest, no GPU or database needed
 | TC-COND-001 | Each listed endpoint answers with its documented status | *(new)* covers `web/routes/*` | `WEB-TC-001` |
 | TC-COND-002 | With auth restored, an API call with no session returns 401 | *(new)* covers `auth_guard` | `WEB-TC-002` |
 | TC-COND-003 | With auth restored, `/ws` refuses a connection with no session | *(new)* covers `routes/live.py` | `WEB-TC-003` |
-| TC-COND-004 | An offline licence does not overwrite an existing admin | *(new)* covers `AppState.activate_offline` | `WEB-TC-004` |
+| TC-COND-004 | `/api/setup` refuses once an account exists | *(new)* covers `api_setup` | `WEB-TC-004` |
 | TC-COND-005 | A blank `smtp_password` does not erase the saved one | *(new)* covers `routes/settings.py` | `WEB-TC-005` |
 | TC-COND-006 | Lockout delays double after 5 failed sign-ins | *(new)* covers `AuthStore.locked_for` | `WEB-TC-006` |
 | TC-COND-007 | `/api/cameras` does not return RTSP passwords (currently fails) | *(new)* covers `routes/cameras.py` | `WEB-TC-007` |
@@ -141,7 +142,6 @@ Runner: pytest, no GPU or database needed
 | `FX-003` | Synthetic | Fake worker IDs, numeric vest codes, generated boxes | No real personal data |
 | `FX-101` | ASGI | Direct `app(scope, receive, send)` calls | No test-client dependency |
 | `FX-102` | SQLite | `AuthStore(db_path=tmp)` | Isolated accounts |
-| `FX-103` | Key pair | Generated Ed25519 test key | Licence checks |
 
 ---
 
@@ -179,19 +179,19 @@ def test_example(engine, cfg):        # fresh database and restored config per t
 
 ---
 
-### WEB-TC-004 — An offline licence does not overwrite an existing admin
+### WEB-TC-004 — `/api/setup` refuses once an account exists
 
 **Severity:** `CRITICAL`
 **CWE:** `CWE-620 — Unverified Password Change`
-**Feature Under Test:** `AppState.activate_offline`
+**Feature Under Test:** `web/routes/account.py` `api_setup`
 **Test File:** *(new)*
 **TDD Phase:** 🔴 RED — chưa implement
 **Condition Ref:** `TC-COND-004`
 **Oracle Source:** `BR-WEB-005`
 
-**Expected Result (PASS = hệ thống an toàn):** the original password still verifies.
+**Expected Result (PASS = hệ thống an toàn):** the call returns 403 and the original password still verifies.
 
-**Expected Result (FAIL = lỗ hổng tồn tại):** a licence string resets the admin password.
+**Expected Result (FAIL = lỗ hổng tồn tại):** an unauthenticated caller creates a second admin or resets the existing one.
 
 **Current Status:** 🔴 Not written
 
@@ -204,12 +204,14 @@ def test_example(engine, cfg):        # fresh database and restored config per t
 | WEB-TC-001 | *(new)* covers `web/routes/*` | Each listed endpoint answers with its documented status — `§9` | HIGH | 🔴 |
 | WEB-TC-002 | *(new)* covers `auth_guard` | With auth restored, an API call with no session returns 401 — `FR-9.1` | CRITICAL | 🔴 |
 | WEB-TC-003 | *(new)* covers `routes/live.py` | With auth restored, `/ws` refuses a connection with no session — `FR-9.1` | CRITICAL | 🔴 |
-| WEB-TC-004 | *(new)* covers `AppState.activate_offline` | An offline licence does not overwrite an existing admin — `BR-WEB-005` | CRITICAL | 🔴 |
+| WEB-TC-004 | *(new)* covers `api_setup` | `/api/setup` refuses once an account exists — `BR-WEB-005` | CRITICAL | 🔴 |
 | WEB-TC-005 | *(new)* covers `routes/settings.py` | A blank `smtp_password` does not erase the saved one — `BR-WEB-006` | HIGH | 🔴 |
 | WEB-TC-006 | *(new)* covers `AuthStore.locked_for` | Lockout delays double after 5 failed sign-ins — `BR-WEB-004` | HIGH | 🔴 |
 | WEB-TC-007 | *(new)* covers `routes/cameras.py` | `/api/cameras` does not return RTSP passwords (currently fails) — `NFR-7` | HIGH | 🔴 |
 | WEB-TC-008 | `tests/test_launch_token.py` — `test_missing_or_wrong_tokens_are_refused` | A launch token validates only when exact — `BR-WEB-007` | CRITICAL | 🟢V |
 | WEB-TC-009 | *(new)* covers `routes/live.py` | `/ws` refuses a connection with no launch cookie — `BR-WEB-007` | CRITICAL | 🔴 |
+| WEB-TC-010 | `tests/test_live_still.py` — `test_still_returns_latest_annotated_jpeg_and_is_not_cached` | Still frame, not cached — `BR-WEB-008` | MEDIUM | 🟢V |
+| WEB-TC-011 | `tests/test_live_still.py` — `test_still_without_a_frame_yet_is_204` | 204 before the first frame — `BR-WEB-008` | LOW | 🟢V |
 
 ---
 
@@ -220,7 +222,7 @@ def test_example(engine, cfg):        # fresh database and restored config per t
 | `WEB-TC-001` | *(new)* covers `web/routes/*` | `[ ]` not evidenced | — | — |
 | `WEB-TC-002` | *(new)* covers `auth_guard` | `[ ]` not evidenced | — | — |
 | `WEB-TC-003` | *(new)* covers `routes/live.py` | `[ ]` not evidenced | — | — |
-| `WEB-TC-004` | *(new)* covers `AppState.activate_offline` | `[ ]` not evidenced | — | — |
+| `WEB-TC-004` | *(new)* covers `api_setup` | `[ ]` not evidenced | — | — |
 | `WEB-TC-005` | *(new)* covers `routes/settings.py` | `[ ]` not evidenced | — | — |
 | `WEB-TC-006` | *(new)* covers `AuthStore.locked_for` | `[ ]` not evidenced | — | — |
 | `WEB-TC-007` | *(new)* covers `routes/cameras.py` | `[ ]` not evidenced | — | — |
@@ -285,7 +287,7 @@ async def auth_guard(request, call_next): return await call_next(request)   # to
 ## 7. Rollback Plan
 
 ```bash
-git checkout -- steelsight/web/app.py steelsight/web/state.py steelsight/web/deps.py steelsight/web/auth.py steelsight/web/routes/account.py steelsight/web/routes/live.py steelsight/web/routes/settings.py steelsight/web/routes/violations.py steelsight/web/routes/erp.py steelsight/web/routes/cameras.py steelsight/web/routes/reports.py steelsight/web/routes/workers.py steelsight/licensing/online.py steelsight/licensing/offline.py steelsight/licensing/keygen.py
+git checkout -- steelsight/web/app.py steelsight/web/state.py steelsight/web/deps.py steelsight/web/auth.py steelsight/web/routes/account.py steelsight/web/routes/live.py steelsight/web/routes/settings.py steelsight/web/routes/violations.py steelsight/web/routes/erp.py steelsight/web/routes/cameras.py steelsight/web/routes/reports.py steelsight/web/routes/workers.py
 ```
 
 ---

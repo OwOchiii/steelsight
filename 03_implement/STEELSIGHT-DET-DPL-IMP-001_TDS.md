@@ -99,7 +99,7 @@
 | **Date** | `2026-11-09` |
 | **Supersedes** | `—` |
 
-> Full text: [ADR-101](../02_design/adr/ADR-101_packages-by-purpose-and-routed-web-layer.md). **Decision:** *We chose option B.* Packages are `core`, `vision`, `safety`, `people`, `gate`, `erp`, `records`, `licensing` and `web`; `engine.py` stays at the top because it joins them. `build_engine.py` moved to `scripts/`.
+> Full text: [ADR-101](../02_design/adr/ADR-101_packages-by-purpose-and-routed-web-layer.md). **Decision:** *We chose option B.* Packages are `core`, `vision`, `safety`, `people`, `gate`, `erp`, `records` and `web`; `engine.py` stays at the top because it joins them. `build_engine.py` moved to `scripts/`.
 
 ### ADR-102 — Ship detection as a Windows desktop app, not a Docker service
 
@@ -282,7 +282,7 @@ CREATE TABLE outbox (
   "gate_line": { "a": [0.5, 0.0], "b": [0.5, 1.0], "inside": [0.8, 0.5] } }  // fractions of the frame
 ```
 
-**Files under `DATA_DIR`:** `settings.json`, `cameras.json`, `violations.db`, `users.db`, `license.key`, `.license_wm`, `machine_id`, `evidence/`, `attendance/`, `reports/`, `tts_cache/`, `backups/`. **Read order for secrets:** `BASE_DIR/.env`, then `DATA_DIR/.env` (later wins), and a real environment variable beats both.
+**Files under `DATA_DIR`:** `settings.json`, `cameras.json`, `violations.db`, `users.db`, `evidence/`, `attendance/`, `reports/`, `tts_cache/`, `backups/`. **Read order for secrets:** `BASE_DIR/.env`, then `DATA_DIR/.env` (later wins), and a real environment variable beats both.
 
 ---
 

@@ -4,7 +4,7 @@
 | Field | Value |
 |-------|-------|
 | **Document ID** | `STEELSIGHT-ATT-IMP-001` |
-| **Version** | `1.0` |
+| **Version** | `1.1` |
 | **Date** | `2026-11-06` |
 | **Status** | `Draft` |
 | **Document Owner** | `Nguyen Vu An` |
@@ -12,7 +12,7 @@
 | **Reviewed by** | `[ ] Pending — Tech Lead` |
 | **DPO Sign-off** | `[ ] Pending` *(**required**: face embeddings are biometric, sensitive personal data)* |
 | **Approved by** | `[ ] Pending — Principal Architect` |
-| **Last Review** | `2026-11-06` |
+| **Last Review** | `2026-11-16` |
 | **Based on EDS** | `v2.0` |
 
 ---
@@ -24,6 +24,8 @@
 | Ngày | Người thực hiện | Nội dung thay đổi |
 |------|-----------------|-------------------|
 | 2026-11-06 | Claude Code (Opus 5.5) — documentation | Tạo tài liệu lần đầu, from the code as built (V1, V2, V5, V7) |
+| 2026-11-16 | Claude Code (Opus 5.5) — ADR-025 | ADR-025: ATT-010 now keeps the form, with the longer stale-edit message. Old value kept here: 409 error page "Someone else changed this" |
+| 2026-11-17 | Claude Code (Opus 5.5) — ADR-026 | ADR-026 (V14): `face_embedding.pose` (FRONT/LEFT/RIGHT) with `UNIQUE (user_id, pose)`; `FaceEmbedding` is now many-per-user; repository methods take a pose. Old value kept here: `user_id … UNIQUE`, `findByUserId`, `findAllByUserIdIn` |
 
 ---
 
@@ -118,6 +120,7 @@
 | Integrity | One open visit per worker | 100% | `uq_check_in_open` | PDPL — accuracy |
 | Idempotency | Retried detection events don't duplicate | 100% | `uq_check_in_event`; `schema_checks.sql` | — |
 | Consistency | Stale corrections refused, even after plain-SQL updates | 100% | `bump_check_in_version()` | — |
+| Audit | Every hand correction keeps the old and new values and who made it | 100% | `check_in_correction`, `ServiceIntegrationTest.aCorrectionKeepsTheOldValuesAndWhoChangedThem` | PDPL — accuracy |
 | Retention | Visits kept indefinitely | *Not defined — DPO* | — | PDPL — storage limitation |
 | Retention | Embeddings | Erased with the account; replaced on a new photo | `trg_user_erase_embedding`, `queueForEnrolment` | PDPL — sensitive data |
 
@@ -170,6 +173,7 @@ enum CheckInMethod {
 class FaceEmbedding {
   + id: Long
   + user: AppUser
+  + pose: FacePose  (FRONT | LEFT | RIGHT)
   + sourceFilePath: String
   + status: EmbeddingStatus
   + modelName: String
@@ -210,13 +214,15 @@ class TodayRoster <<web helper>> {
 
 interface CheckInRepository
 interface FaceEmbeddingRepository {
-  + queueForEnrolment(userId, path): int
+  + queueForEnrolment(userId, path): int    // FRONT
+  + queueForEnrolment(userId, pose, path): int
+  + deleteAngle(userId, pose): int
 }
 
 CheckIn --> CheckInMethod
 FaceEmbedding --> EmbeddingStatus
 CheckIn "*" --> "0..1" Shift
-FaceEmbedding "0..1" --> "1" AppUser
+FaceEmbedding "0..3" --> "1" AppUser : one per pose
 CheckInService --> AccessPolicy
 CheckInService --> CheckInRepository
 CheckInService --> AttendanceRules
@@ -260,7 +266,8 @@ CREATE INDEX idx_check_in_shift     ON check_in(shift_id);
 
 CREATE TABLE face_embedding (
   id               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  user_id          bigint NOT NULL UNIQUE REFERENCES app_user(id) ON DELETE CASCADE,
+  user_id          bigint NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  pose             text   NOT NULL DEFAULT 'FRONT' CHECK (pose IN ('FRONT','LEFT','RIGHT')),  -- V14
   source_file_path text   NOT NULL,
   status           text   NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','READY','FAILED')),
   embedding        vector(512),           -- InsightFace output (biometric)
@@ -334,7 +341,7 @@ D -> DB : close_stale_check_ins() → UPDATE check_in SET check_out_at, auto_clo
 H -> Ctl : POST /attendance/9 version=2
 Ctl -> S : correct(..., expectedVersion=2)
 S --> Ctl : StaleEditException
-Ctl --> H : 409 "Someone else changed this"
+Ctl --> H : 409, same form + typed values + "Someone else changed this while you were editing…"
 @enduml
 ```
 
@@ -475,11 +482,15 @@ public interface CheckInRepository extends BaseRepository<CheckIn, Long> {
   // No delete.
 }
 public interface FaceEmbeddingRepository extends BaseRepository<FaceEmbedding, Long> {
-  Optional<FaceEmbedding> findByUserId(Long userId);
+  Optional<FaceEmbedding> findByUserIdAndPose(Long userId, FacePose pose);
+  default Optional<FaceEmbedding> findFrontByUserId(Long userId);
+  List<FaceEmbedding> findAllByUserIdOrderByPose(Long userId);
   List<FaceEmbedding> findAllByStatus(EmbeddingStatus status);
-  List<FaceEmbedding> findAllByUserIdIn(Collection<Long> userIds);
-  /** INSERT … ON CONFLICT (user_id) DO UPDATE SET status='PENDING', embedding=NULL, model_name=NULL, error_message=NULL */
-  int queueForEnrolment(Long userId, String sourceFilePath);
+  List<FaceEmbedding> findAllByUserIdInAndPose(Collection<Long> userIds, FacePose pose);
+  /** INSERT … ON CONFLICT (user_id, pose) DO UPDATE SET status='PENDING', embedding=NULL, model_name=NULL, error_message=NULL */
+  int queueForEnrolment(Long userId, String pose, String sourceFilePath);
+  default int queueForEnrolment(Long userId, String sourceFilePath);   // FRONT
+  int deleteAngle(Long userId, String pose);
 }
 ```
 
@@ -533,7 +544,7 @@ note=Gate camera offline      # optional, ≤ 4000
 | `ATT-007` | 400 | One of the values isn't valid. Check the form and try again. | Có giá trị không hợp lệ. Hãy kiểm tra biểu mẫu và thử lại. | Unparseable date in form |
 | `ATT-008` | 403 | Not allowed | Không được phép | No `CHECKIN_*` permission |
 | `ATT-009` | 404 | Page not found | Không tìm thấy trang | Unknown visit/zone |
-| `ATT-010` | 409 | Someone else changed this | Người khác đã thay đổi nội dung này | Stale version (incl. detection update) |
+| `ATT-010` | 409 | Someone else changed this while you were editing. Reload the page, check their changes and try again. | Người khác đã thay đổi nội dung này trong lúc bạn đang sửa. Hãy tải lại trang, xem các thay đổi đó và thử lại. | Stale version (incl. detection update); the form is shown again with what was typed |
 | `ATT-DB-01` | — (SQL error to detection) | `shift % does not belong to user %` / `vest link % does not belong to user %` | — | `check_in_same_worker()` |
 
 ---

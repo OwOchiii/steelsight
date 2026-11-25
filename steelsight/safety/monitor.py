@@ -1,22 +1,17 @@
 """
-Luật an toàn THEO THỜI GIAN + định danh (khi VEST_ID_ENABLED) — thay CameraViolationState.
+Luật an toàn THEO THỜI GIAN cho mỗi người đang track, mỗi camera (SRS BR-40 .. BR-47):
+  - mũ chỉ tính là đang đội khi tâm nằm trong 35% phía trên box người; người thấp hơn
+    SAFETY_MIN_PERSON_PX bị bỏ qua (BR-41);
+  - thiếu một món liên tục EARLY_WARNING_SECONDS (1,5s) -> nhắc 1 lần, không ghi gì (BR-42);
+  - không thấy mũ HELMET_MISSING_SECONDS (10s) hoặc không thấy áo VEST_MISSING_SECONDS (3s) liên tục
+    -> vi phạm; chỉ cần THẤY lại 1 lần là đồng hồ về 0 (BR-43);
+  - cùng người được track + cùng món thiếu + cùng camera chỉ ghi lại sau VIOLATION_COOLDOWN_SECONDS
+    (60s, BR-44);
+  - thiếu cả hai -> MỘT vi phạm MISSING_BOTH (ERP: NO_HARD_HAT_AND_VEST, BR-45).
 
-Mỗi người đang track (mỗi camera):
-  - KHÔNG thấy mũ (box Helmet dương tính) liên tục >= HELMET_MISSING_SECONDS -> thiếu mũ.
-  - KHÔNG thấy áo (box Vest hoặc số áo đọc được) liên tục >= VEST_MISSING_SECONDS -> thiếu áo.
-    Chỉ cần THẤY lại 1 lần là đồng hồ đếm về 0 (thà bỏ sót hơn báo nhầm do YOLO chập chờn).
-
-Định danh (ưu tiên từ trên xuống):
-  worker   : khuôn mặt đã xác nhận (InsightFace) HOẶC số áo đã gắn với nhân viên hôm nay
-             -> TTS đọc TÊN công nhân.
-  vest     : đọc được số áo nhưng số đó CHƯA gắn với ai hôm nay (vd thanh tra mượn áo)
-             -> "Người mặc áo số 123 đang vi phạm...".
-  intruder : không mặc áo + không định danh được -> "Phát hiện người lạ xâm nhập...".
-  unknown  : có áo nhưng chưa đọc được số (chờ OCR tối đa VEST_ID_WAIT_SECONDS rồi vẫn báo).
-
-Chống spam: cùng NGƯỜI (theo mã NV / số áo, dùng chung mọi camera) + cùng LỖI chỉ ghi CSDL
-và đọc TTS lại sau VIOLATION_COOLDOWN_SECONDS (mặc định 60s). Có khoá theo track để người
-vừa được định danh muộn không bị báo trùng.
+Người vi phạm KHÔNG được quyết định ở đây: khuôn mặt khớp (>= FACE_MATCH_THRESHOLD) chỉ là GỢI Ý
+kèm độ giống (BR-47); HSE xác nhận người, người lạ hoặc bỏ qua trên ERP (BR-48). Vì vậy câu
+cảnh báo trên loa không nêu tên ai.
 """
 import threading
 import uuid
@@ -37,16 +32,9 @@ _WHAT = {
 }
 
 
-def speech_text(vtype: ViolationType, subject: str, name: Optional[str],
-                vest_number: Optional[str], location: str) -> str:
-    """Câu cảnh báo VI PHẠM (đã ghi CSDL) — nêu đích danh người vi phạm."""
-    if vtype == ViolationType.INTRUDER:
-        return f"Cảnh báo! Phát hiện người lạ xâm nhập công trường tại {location}."
+def speech_text(vtype: ViolationType, location: str) -> str:
+    """Câu cảnh báo VI PHẠM (đã ghi CSDL). Không nêu tên: người do HSE xác nhận (BR-48)."""
     what = _WHAT.get(vtype, "vi phạm quy định an toàn")
-    if subject == "worker" and name:
-        return f"Cảnh báo! Công nhân {name} {what}."
-    if subject == "vest" and vest_number:
-        return f"Cảnh báo! Người mặc áo số {vest_number} {what}."
     return f"Cảnh báo! Có người {what} tại {location}."
 
 
@@ -67,7 +55,7 @@ def reminder_texts() -> List[str]:
 
 
 class CooldownBook:
-    """Sổ cooldown dùng chung mọi camera: (khoá định danh, cờ lỗi) -> lần ghi cuối."""
+    """Sổ cooldown: (khoá người được track trên camera, cờ lỗi) -> lần ghi cuối (BR-44)."""
 
     def __init__(self):
         self._t: Dict[Tuple[str, str], float] = {}
@@ -90,7 +78,7 @@ class CooldownBook:
 
 def _new_state(now: float) -> dict:
     return {"first_seen": now, "last_seen": now, "last_helmet": now, "last_vest": now,
-            "helmet_seen": False, "vest_seen": False, "cond_since": None, "reminded": set()}
+            "helmet_seen": False, "vest_seen": False, "reminded": set()}
 
 
 class SafetyMonitor:
@@ -111,7 +99,7 @@ class SafetyMonitor:
 
     def process(self, tracked: List[Tuple[BBox, int]], ppe_by_pid: Dict[int, Dict[str, float]],
                 person_violations: Dict[int, Dict[ViolationType, float]],
-                identities: Dict[int, dict], vest_info: Dict[int, dict],
+                identities: Dict[int, dict],
                 frame_bgr: Optional[np.ndarray], evidence_saver: Optional[Callable],
                 now: float) -> List[Violation]:
         helmet_sec = float(config.HELMET_MISSING_SECONDS)
@@ -128,19 +116,15 @@ class SafetyMonitor:
                 st = self._st[pid] = _new_state(now)
             st["last_seen"] = now
             ppe = ppe_by_pid.get(pid, {})
-            vi = vest_info.get(pid) or {}
 
             if bbox[3] - bbox[1] < min_px:
                 # Quá xa để phán xét -> không cho đồng hồ chạy (tránh báo nhầm hàng loạt).
                 st["last_helmet"] = st["last_vest"] = now
-                st["cond_since"] = None
                 continue
             if "helmet" in ppe:
                 st["last_helmet"], st["helmet_seen"] = now, True
                 st["reminded"].discard("helmet")      # đội lại -> lần thiếu sau được nhắc lại
-            # Số áo đã xác nhận được NHỚ theo track -> không dùng nó làm bằng chứng đang mặc áo
-            # (cởi áo ra vẫn còn số); chỉ tính box Vest thấy ở frame hiện tại.
-            if "vest" in ppe or vi.get("has_vest_box"):
+            if "vest" in ppe:
                 st["last_vest"], st["vest_seen"] = now, True
                 st["reminded"].discard("vest")
             # Có box Vest = đang mặc; không có (quá show_sec, bỏ qua 1-2 frame sót) = tô đỏ ngay.
@@ -152,71 +136,44 @@ class SafetyMonitor:
             no_helmet = now - st["last_helmet"] >= helmet_sec
             no_vest = now - st["last_vest"] >= vest_sec
             if not (no_helmet or no_vest):
-                st["cond_since"] = None
-                continue
-            if st["cond_since"] is None:
-                st["cond_since"] = now
-
-            # ---- định danh
-            face = identities.get(pid) or {}
-            vest_number = vi.get("vest_number")
-            if face.get("worker_id"):
-                wid, name, source = face["worker_id"], face.get("name"), "face"
-            elif vi.get("worker_id"):
-                wid, name, source = vi["worker_id"], vi.get("name"), "vest"
-            else:
-                wid, name, source = None, None, "none"
-            if wid:
-                subject = "worker"
-            elif vest_number:
-                subject = "vest"
-            elif no_vest:
-                subject = "intruder"
-            else:
-                subject = "unknown"
-
-            # Có áo nhưng OCR chưa ra số -> chờ thêm một chút để đọc được tên/số áo.
-            if subject == "unknown" and now - st["cond_since"] < float(config.VEST_ID_WAIT_SECONDS):
                 continue
 
-            # ---- cooldown 60s theo người + loại lỗi
-            id_key = f"w:{wid}" if wid else (f"v:{vest_number}" if vest_number else None)
-            track_key = f"t:{self.cam}:{pid}"
-            keys = [track_key] + ([id_key] if id_key else [])
+            # ---- cooldown 60s: cùng người được track + cùng món thiếu + cùng camera (BR-44)
+            keys = [f"t:{self.cam}:{pid}"]
             flags = [f for f, on in (("helmet", no_helmet), ("vest", no_vest)) if on]
             flags = [f for f in flags if not any(self.cooldowns.cooling(k, f, now) for k in keys)]
             if not flags:
                 continue
 
-            if "vest" in flags and subject == "intruder":
-                vtype = ViolationType.INTRUDER
-            elif len(flags) == 2:
+            if len(flags) == 2:
                 vtype = ViolationType.MISSING_BOTH
             elif flags[0] == "vest":
                 vtype = ViolationType.MISSING_VEST
             else:
                 vtype = ViolationType.MISSING_HELMET
 
+            # ---- gợi ý người (BR-47): khuôn mặt đã xác nhận trên camera này, kèm độ giống
+            face = identities.get(pid) or {}
+            wid = face.get("worker_id") or None
+            name = face.get("name") if wid else None
+            score = face.get("score") if wid else None
+
             self.cooldowns.mark(keys, flags, now)
-            conf = self._confidence(vtype, person_violations.get(pid, {}), ppe, vi)
+            conf = self._confidence(vtype, person_violations.get(pid, {}))
             ev_path = None
             if evidence_saver and frame_bgr is not None:
                 ev_path = evidence_saver(frame_bgr, bbox, vtype, self.location, pid)
 
             spoken = False
             if self.speaker is not None:
-                spoken = self.speaker.say(speech_text(vtype, subject, name, vest_number,
-                                                      self.location))
-            # Liên kết áo dùng cho ERP: chỉ khi khớp đúng người đã định danh (trigger ERP từ
-            # chối liên kết của người khác).
-            link = vi.get("link")
-            if link and wid and str(link.get("worker_id")) != str(wid):
-                link = None
+                spoken = self.speaker.say(speech_text(vtype, self.location))
             new.append(Violation(
                 id=str(uuid.uuid4()), violation_type=vtype, confidence=conf,
                 timestamp=datetime.now(), bbox=bbox, location=self.location, person_id=pid,
-                evidence_path=ev_path, worker_id=wid, worker_name=name, vest_number=vest_number,
-                subject_type=subject, identity_source=source, spoken=spoken, link=link))
+                evidence_path=ev_path, worker_id=wid, worker_name=name,
+                subject_type="suggested" if wid else "unknown",
+                identity_source="face" if wid else "none", spoken=spoken,
+                suggestion_similarity=float(score) if score is not None else None))
 
         self._cleanup(now)
         return new
@@ -233,12 +190,11 @@ class SafetyMonitor:
             self.speaker.say(reminder_text(items))
 
     @staticmethod
-    def _confidence(vtype: ViolationType, boxes: Dict[ViolationType, float],
-                    ppe: Dict[str, float], vi: dict) -> float:
+    def _confidence(vtype: ViolationType, boxes: Dict[ViolationType, float]) -> float:
         """Confidence THẬT của box NoHelmet/NoVest nếu có; luật thời gian thuần -> ngưỡng YOLO."""
         if vtype == ViolationType.MISSING_HELMET:
             c = boxes.get(ViolationType.MISSING_HELMET, 0.0)
-        elif vtype in (ViolationType.MISSING_VEST, ViolationType.INTRUDER):
+        elif vtype == ViolationType.MISSING_VEST:
             c = boxes.get(ViolationType.MISSING_VEST, 0.0)
         else:
             c = min(boxes.get(ViolationType.MISSING_HELMET, 0.0),

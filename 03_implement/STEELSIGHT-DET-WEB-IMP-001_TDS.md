@@ -12,7 +12,7 @@
 | **Reviewed by** | `[ ] Pending — Tech Lead` |
 | **DPO Sign-off** | `[ ] Pending` |
 | **Approved by** | `[ ] Pending — Principal Architect` |
-| **Last Review** | `2026-11-09` |
+| **Last Review** | `2026-11-17` |
 | **Based on EDS** | `v2.0` |
 
 ---
@@ -25,6 +25,7 @@
 |------|-----------------|-------------------|
 | 2026-11-09 | Claude Code (Opus 5.5) — documentation | Tạo tài liệu lần đầu, from the code as built after the package refactor |
 | 2026-11-09 | Claude Code (Opus 5.5) — documentation | v1.1: rebuilt from the source code. Added class diagrams and missing diagrams, Gherkin scenarios, separate NFR tables, module-specific deployment, verification and error sections |
+| 2026-11-17 | Claude Code (Opus 5.5) — documentation | Preview stills (ADR-121, `GET /stream/{i}/still`), `POST /api/erp/clear`, `POST /api/vest/fix`, vest correction on the worker cards and gate screen, clear buttons in Settings, scanner re-scan setting in seconds, stable camera IDs (crc32 instead of `hash()`) |
 
 ---
 
@@ -54,13 +55,13 @@
 
 ## 1. Tổng quan Module
 
-> Serves the dashboard and API, owns application state, and holds the sign-in and licence code that the demo bypasses.
+> Serves the dashboard and API, owns application state, and holds the sign-in code that the demo bypasses.
 
 | Field | Value |
 |-------|-------|
-| **Module Name** | `WEB — Web & Licensing` |
-| **Bounded Context** | `Dashboard API, application state, sign-in and licences` |
-| **Code** | `steelsight/web/*`, `steelsight/licensing/*` |
+| **Module Name** | `WEB — Web & Access` |
+| **Bounded Context** | `Dashboard API, application state and sign-in` |
+| **Code** | `steelsight/web/*` |
 | **Tables** | `users.db` (accounts) |
 | **Data Classification** | `Confidential` |
 | **Compliance Scope** | Luật 91/2025/QH15 — **demo build has no access control; not for customer delivery** |
@@ -74,10 +75,10 @@
 | Requirement ID | Loại (BR/ADR/US) | Mô tả yêu cầu | Thành phần Code | Compliance Target | ADR liên quan |
 |---|---|---|---|---|---|
 | BR-WEB-001 | Business Rule | UI events are polled from `EventBus`, not pushed across threads | `web/routes/live.py` | — | — |
-| BR-WEB-002 | Business Rule | Demo build: all requests skip sign-in and licence checks | `web/app.py` `auth_guard` | — | — |
+| BR-WEB-002 | Business Rule | Demo build: all requests skip sign-in checks | `web/app.py` `auth_guard` | — | — |
 | BR-WEB-003 | Business Rule | Passwords are PBKDF2-HMAC-SHA256 with 200,000 iterations | `web/auth.py` | — | — |
 | BR-WEB-004 | Business Rule | Repeated failed sign-ins lock out with doubling delay | `AuthStore.locked_for` | — | — |
-| BR-WEB-005 | Business Rule | An offline licence cannot overwrite an existing admin account | `AppState.activate_offline` | — | — |
+| BR-WEB-005 | Business Rule | The first admin can be created only while no account exists | `web/routes/account.py` `api_setup` | — | — |
 | BR-WEB-006 | Business Rule | Empty secret fields do not erase saved secrets | `web/routes/settings.py` | — | — |
 | BR-WEB-007 | Business Rule | Every local HTTP and WebSocket request needs the launch token | `web/access.py`, `auth_guard`, `routes/live.py` | — | — |
 | FR-1.4 | Requirement | Manage cameras from the UI | `routes/cameras.py` | — | — |
@@ -87,11 +88,12 @@
 | FR-9.1 | Requirement | Require sign-in (disabled) | `auth_guard` | — | — |
 | FR-9.2 | Requirement | Slow password hashes | `AuthStore` | — | — |
 | FR-9.3 | Requirement | Lockout (unused) | `AuthStore.locked_for` | — | — |
-| FR-9.4 | Requirement | Licence (disabled) | `licensing/*` | — | — |
 | ADR-101 | Decision | Group the Python code into packages by purpose and split the web layer into route files | see ADR | — | [ADR-101](../02_design/adr/ADR-101_packages-by-purpose-and-routed-web-layer.md) |
 | ADR-112 | Decision | The web layer polls thread-safe state | see ADR | — | [ADR-112](../02_design/adr/ADR-112_polling-bridge-between-threads-and-asyncio.md) |
-| ADR-114 | Decision | The demo build bypasses sign-in and licence checks | see ADR | — | [ADR-114](../02_design/adr/ADR-114_demo-build-bypasses-login-and-licence.md) |
+| ADR-114 | Decision | The demo build bypasses sign-in checks | see ADR | — | [ADR-114](../02_design/adr/ADR-114_demo-build-bypasses-login.md) |
 | ADR-115 | Decision | Every local request must carry a per-launch token | see ADR | — | [ADR-115](../02_design/adr/ADR-115_launch-token-for-the-local-server.md) |
+| BR-WEB-008 | Business Rule | Previews fetch one frame at a time | `routes/live.py stream_still`, `app.js startPreview` | — | ADR-121 |
+| ADR-121 | Decision | Previews fetch still frames | see ADR | — | [ADR-121](../02_design/adr/ADR-121_previews-poll-still-frames.md) |
 
 ---
 
@@ -106,7 +108,7 @@
 | **Date** | `2026-11-09` |
 | **Supersedes** | `—` |
 
-> Full text: [ADR-101](../02_design/adr/ADR-101_packages-by-purpose-and-routed-web-layer.md). **Decision:** *We chose option B.* Packages are `core`, `vision`, `safety`, `people`, `gate`, `erp`, `records`, `licensing` and `web`; `engine.py` stays at the top because it joins them. `build_engine.py` moved to `scripts/`.
+> Full text: [ADR-101](../02_design/adr/ADR-101_packages-by-purpose-and-routed-web-layer.md). **Decision:** *We chose option B.* Packages are `core`, `vision`, `safety`, `people`, `gate`, `erp`, `records` and `web`; `engine.py` stays at the top because it joins them. `build_engine.py` moved to `scripts/`.
 
 ### ADR-112 — The web layer polls thread-safe state
 
@@ -119,7 +121,7 @@
 
 > Full text: [ADR-112](../02_design/adr/ADR-112_polling-bridge-between-threads-and-asyncio.md). **Decision:** *We chose option B.* `EventBus` is a `deque(maxlen=400)` of `(seq, event)`, and each reader keeps its own `seq`.
 
-### ADR-114 — The demo build bypasses sign-in and licence checks
+### ADR-114 — The demo build bypasses sign-in checks
 
 | Field | Value |
 |-------|-------|
@@ -128,7 +130,7 @@
 | **Date** | `2026-11-09` |
 | **Supersedes** | `—` |
 
-> Full text: [ADR-114](../02_design/adr/ADR-114_demo-build-bypasses-login-and-licence.md). **Decision:** *We chose option B, for the demo build only.*
+> Full text: [ADR-114](../02_design/adr/ADR-114_demo-build-bypasses-login.md). **Decision:** *We chose option B, for the demo build only.*
 
 ### ADR-115 — Every local request must carry a per-launch token
 
@@ -161,7 +163,6 @@
 | Category | Requirement | Target | Verification Method | Compliance Basis |
 |----------|-------------|--------|---------------------|------------------|
 | Accounts | `users.db` backed up on start | 7 most recent daily copies | `AuthStore.backup` | — |
-| Licence file | Atomic write | temp + `fsync` + replace | `save_license` | NFR-9 |
 | Sessions | In memory, 12 h | Lost on restart | `AuthStore` | — |
 
 ### 4.3. Security
@@ -173,7 +174,6 @@
 | Passwords | PBKDF2-HMAC-SHA256, 200,000 rounds, 16-byte salt, constant-time compare | As built | Code review | FR-9.2 |
 | Sessions | 256-bit token, HttpOnly, SameSite=Lax | As built (no `Secure`: loopback) | Code review | — |
 | Lockout | After 5 failures: 5 s doubling to 900 s, per user + IP | Unused while bypassed | WEB-TC-006 (new) | FR-9.3 |
-| Licence | Ed25519 signature, machine lock, clock-rollback check | `offline`, `keygen`; default `off` | Code review | FR-9.4 |
 | Binding | Loopback by default | `HOST=127.0.0.1`; `.exe` uses a random loopback port | `core/config.py`, `desktop.py` | ADR-102 |
 | Secrets | `/api/cameras` returns RTSP URLs with passwords | **Fails** | WEB-TC-007 (new) | NFR-7 |
 | Input | `/api/report/run` validates `day` | Fixed 2026-11-09 | REC-TC-007 | CWE-22 |
@@ -202,7 +202,6 @@ class AppState {
   + auth, reporter, maintenance
   + notifier, daily_report
   + cameras: list
-  + license: LicenseClient
   + detector, engine
   + exporting: bool
   + startup()
@@ -215,13 +214,6 @@ class AppState {
   + export_model(fmt): bool
   + snapshot(): dict
   + user_role(username): str
-  + activate(vendor_url, account_id, license_key): dict
-  + offline_state(force): dict
-  + license_ok(): bool
-  + license_status(): str
-  + license_message(): str
-  + license_info(): dict
-  + activate_offline(license_str, username, password): dict
   - _make_gate(i, cam)
   - _to_erp(v)
 }
@@ -230,7 +222,6 @@ class AuthStore {
   + user_count(): int
   + needs_setup(): bool
   + create_user(username, password, role)
-  + upsert_provisioned(username, salt_hex, hash_hex, iters, role)
   + list_users(): list
   + delete_user(username): bool
   + change_password(username, new_password)
@@ -244,27 +235,6 @@ class AuthStore {
   + close_session(token)
   + backup(keep)
   + close()
-}
-class LicenseClient {
-  + status, last_error
-  + active: bool
-  + blocked: bool
-  + start()
-  + stop()
-  + status_info(): dict
-  - _beat(): dict
-}
-class "licensing.offline" as LO <<module>> {
-  + machine_fingerprint(): str
-  + verify(license_str, check_machine): dict
-  + load_license(): str
-  + save_license(license_str): bool
-  + STATUS_MESSAGE: dict
-}
-class "licensing.keygen" as LK <<module>> {
-  + verify(license_str, check_machine): dict
-  + validate_online(key, fingerprint, timeout): dict
-  + STATUS_MESSAGE: dict
 }
 class "web.deps" as DP <<module>> {
   + client_ip(request): str
@@ -283,10 +253,6 @@ class "web.routes.*" as RT <<APIRouter>> {
 AP --> RT : include_router
 RT --> AppState : state
 AppState --> AuthStore
-AppState --> LicenseClient
-AppState ..> LO
-AppState ..> LK
-LK ..> LO : fingerprint, watermark
 DP --> AppState
 @enduml
 ```
@@ -300,16 +266,7 @@ CREATE TABLE users (
   iterations INTEGER NOT NULL, role TEXT NOT NULL DEFAULT 'user', created_at TEXT NOT NULL);
 ```
 
-**Licence modes (`LICENSE_MODE`)**
-
-| Mode | Check | Internet |
-|------|-------|----------|
-| `off` (default) | None | No |
-| `offline` | Ed25519 signature on `payload.signature` | No |
-| `keygen` | Ed25519 signature on keygen.sh key; optional online status | Optional |
-| `online` | Heartbeat to the vendor every 60 s; `offline` status does not lock | Yes |
-
-**Other files:** `license.key`, `.license_wm` (clock watermark), `machine_id`, `backups/users-<YYYYMMDD>.db`.
+**Other files:** `backups/users-<YYYYMMDD>.db`.
 
 **Roles:** `AuthStore.ROLES` defines `admin`, `operator` and `viewer`, but no route checks a role today.
 
@@ -353,7 +310,7 @@ S -> S : auth.backup()
 S -> D : Detector(async_load=True, on_ready)
 S -> S : start face, speaker, vest, erp
 S -> S : prewarm sentences
-S -> S : start reporter, license, maintenance, notifier, daily report
+S -> S : start reporter, maintenance, notifier, daily report
 D --> S : on_ready -> _start_engine()
 S -> E : Engine(...).start()
 @enduml
@@ -392,24 +349,18 @@ R --> Client : 400 {"ok":false,"error":"day phải dạng YYYY-MM-DD"}
 ### 6.3. State Machine
 
 ```plantuml
-@startuml WEB_StateMachine_Offline_Licence
+@startuml WEB_StateMachine_First_Run
 skinparam backgroundColor #FAFAFA
 skinparam StateBackgroundColor #D5E8F0
 skinparam StateBorderColor #2E75B6
-[*] --> no_license
-no_license --> bad_format : malformed
-no_license --> invalid_signature : signature fails
-no_license --> wrong_machine : machine_fp differs
-no_license --> clock_tampered : clock behind watermark
-no_license --> expired : past expiry
-no_license --> valid : all checks pass
-valid --> expired : expiry passes
-valid --> clock_tampered : clock moved back
+[*] --> needs_setup : users.db empty
+needs_setup --> has_accounts : POST /api/setup creates admin
+has_accounts --> has_accounts : POST /api/setup refused (403)
 @enduml
 ```
 
 > **⚠️ Invariant bất biến:**
-> - An offline licence creates its embedded account only when no account exists, so a licence cannot reset an admin password.
+> - `/api/setup` creates an admin only while no account exists, so it cannot be used to take over an existing install.
 > - Empty secret fields in `/api/settings` never erase saved secrets.
 > - Routes hold validation and dispatch only; state changes happen in `AppState` or the services.
 
@@ -450,10 +401,6 @@ class AppState:
     def set_cameras(self, cameras: list) -> None: ...
     def export_model(self, fmt: str) -> bool: ...     # False if busy or no .pt source
     def snapshot(self) -> dict: ...
-    def license_ok(self) -> bool: ...
-    def license_info(self) -> dict: ...
-    def activate(self, vendor_url, account_id, license_key) -> dict: ...
-    def activate_offline(self, license_str, username="", password="") -> dict: ...
 
 # steelsight/web/auth.py
 class AuthStore:
@@ -462,12 +409,7 @@ class AuthStore:
     def session_user(self, token) -> str | None: ...
     def close_session(self, token) -> None: ...
     def create_user(self, username, password, role="user") -> tuple[bool, str]: ...
-    def upsert_provisioned(self, username, salt_hex, hash_hex, iters, role="operator") -> bool: ...
     def locked_for(self, username, ip) -> float: ...
-
-# steelsight/licensing/offline.py, keygen.py
-def verify(license_str, check_machine=True) -> dict: ...  # {ok, status, payload}
-def machine_fingerprint() -> str: ...
 ```
 
 ### 8.2. Repository Interface
@@ -485,9 +427,7 @@ Not applicable: this module has no repository layer. Local tables are SQLAlchemy
 | `GET` | `/` | Page | None (ADR-114) | — | None | Yes |
 | `GET` | `/login` | Page | None (ADR-114) | — | None | Yes |
 | `GET` | `/api/auth-status` | JSON | None (ADR-114) | — | None | Yes |
-| `POST` | `/api/activate` | Vendor licence | None (ADR-114) | — | None | No |
-| `GET` | `/api/machine-id` | JSON | None (ADR-114) | — | None | Yes |
-| `POST` | `/api/activate-offline` | Offline licence | None (ADR-114) | — | None | No |
+| `POST` | `/api/setup` | Create first admin (only while no account exists) | None (ADR-114) | — | None | No |
 | `POST` | `/api/login` | Session | None (ADR-114) | — | None | No |
 | `POST` | `/api/logout` | Session | None (ADR-114) | — | None | Yes |
 | `GET` | `/logout` | Redirect | None (ADR-114) | — | None | Yes |
@@ -556,24 +496,10 @@ Only keys in the route's `allowed` set are saved. A blank `telegram_bot_token` o
 |---|---|---|---|
 | `WEB-001` | 400 | Bad input | `ok:false` with a Vietnamese `error` |
 | `WEB-002` | 401 | Wrong sign-in, or (when auth is restored) no session | `error` |
-| `WEB-003` | 403 | Licence blocked (when auth is restored) | `license_blocked` |
+| `WEB-003` | 403 | `/api/setup` called after an account exists | `error` |
 | `WEB-004` | 404 | Unknown model, camera or report | `error` |
 
 > The API has no coded errors yet. `WEB-00x` here names each class for traceability only; the JSON response does not include the code.
-
-**Licence statuses (`STATUS_MESSAGE`)**
-
-| Status | Meaning |
-|--------|---------|
-| `no_license` | Not activated |
-| `no_pubkey` | Build has no public key |
-| `bad_format` | Malformed |
-| `invalid_signature` | Signature fails or text was changed |
-| `wrong_machine` | Issued for another machine |
-| `expired` | Past its date |
-| `clock_tampered` | Clock moved back beyond 1 day |
-| `suspended`, `banned`, `revoked`, `overdue` | Keygen online status |
-| `valid` | Accepted |
 
 ---
 
@@ -602,9 +528,8 @@ run.bat                                 # desktop window on a random loopback po
 #### Chặng 2 — Before any customer delivery
 
 1. Remove the early return in `auth_guard`.
-2. Restore the session and licence check in `ws` (`web/routes/live.py`).
-3. Set `LICENSE_MODE` and embed the public key.
-4. Stop returning RTSP passwords from `/api/cameras`.
+2. Restore the session check in `ws` (`web/routes/live.py`).
+3. Stop returning RTSP passwords from `/api/cameras`.
 
 #### Chặng 3 — Verification
 
@@ -612,7 +537,7 @@ run.bat                                 # desktop window on a random loopback po
 curl -i -H "Cookie: steelsight_launch=<value>" http://127.0.0.1:8765/api/state   # demo: 200; with auth restored: 401
 ```
 
-> ⚠️ The demo build is for a controlled, loopback-only machine ([ADR-114](../02_design/adr/ADR-114_demo-build-bypasses-login-and-licence.md)).
+> ⚠️ The demo build is for a controlled, loopback-only machine ([ADR-114](../02_design/adr/ADR-114_demo-build-bypasses-login.md)).
 
 ### 11.4. Deployment Checklist
 
@@ -693,10 +618,11 @@ Feature: Dashboard API
     When GET /api/state with no cookie
     Then the response status is 401
 
-  Scenario: Licence cannot replace an admin
+  Scenario: Setup cannot replace an admin
     Given an admin account exists
-    When a valid offline licence embeds the same username
-    Then the existing password still works
+    When POST /api/setup with the same username and a new password
+    Then the response status is 403
+    And the existing password still works
 ```
 
 #### TC-SEC-002 — Secrets
@@ -708,7 +634,7 @@ Feature: Dashboard API
     Then the response does not contain the password
 ```
 
-**Hàm được test:** `auth_guard`, `AppState.activate_offline`, `_public_camera`.
+**Hàm được test:** `auth_guard`, `api_setup`, `_public_camera`.
 
 ### 13.4. Case Summary
 
@@ -717,7 +643,7 @@ Feature: Dashboard API
 | WEB-TC-001 | Each listed endpoint answers with its documented status | *(new)* | HIGH | 🔴 |
 | WEB-TC-002 | With auth restored, an API call with no session returns 401 | *(new)* | CRITICAL | 🔴 |
 | WEB-TC-003 | With auth restored, `/ws` refuses a connection with no session | *(new)* | CRITICAL | 🔴 |
-| WEB-TC-004 | An offline licence does not overwrite an existing admin | *(new)* | CRITICAL | 🔴 |
+| WEB-TC-004 | `/api/setup` refuses once an account exists | *(new)* | CRITICAL | 🔴 |
 | WEB-TC-005 | A blank `smtp_password` does not erase the saved one | *(new)* | HIGH | 🔴 |
 | WEB-TC-006 | Lockout delays double after 5 failed sign-ins | *(new)* | HIGH | 🔴 |
 | WEB-TC-007 | `/api/cameras` does not return RTSP passwords (currently fails) | *(new)* | HIGH | 🔴 |
@@ -738,7 +664,7 @@ SELECT username, role, iterations, created_at FROM users;   -- never select salt
 ### 14.2. Log / Audit Verification
 
 ```bash
-curl -s http://127.0.0.1:8765/api/auth-status   # license_mode, license_status, user
+curl -s http://127.0.0.1:8765/api/auth-status   # needs_setup, user, role
 ```
 
 ### 14.3. Tool-based Verification
@@ -778,43 +704,41 @@ Status codes above were observed through direct ASGI calls on 2026-11-09.
 
 | Endpoint | Demo build (launch token required) | Intended, once sign-in is restored |
 |---|---|---|
-| `GET /` | ✅ | Session; 401 with none, 403 if licence blocked |
+| `GET /` | ✅ | Session; 401 with none |
 | `GET /login` | ✅ | Public |
 | `GET /api/auth-status` | ✅ | Public |
-| `POST /api/activate` | ✅ | Public |
-| `GET /api/machine-id` | ✅ | Public |
-| `POST /api/activate-offline` | ✅ | Public |
+| `POST /api/setup` | ✅ | Public while no account exists; 403 after |
 | `POST /api/login` | ✅ | Public |
-| `POST /api/logout` | ✅ | Session; 401 with none, 403 if licence blocked |
+| `POST /api/logout` | ✅ | Session; 401 with none |
 | `GET /logout` | ✅ | Public |
-| `GET /stream/{cam_index}` | ✅ | Session; 401 with none, 403 if licence blocked |
+| `GET /stream/{cam_index}` | ✅ | Session; 401 with none |
 | `WS /ws` | ✅ | Session (`/ws` check must be restored too) |
-| `GET /api/state` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `POST /api/model` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `POST /api/settings` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `POST /api/export` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `GET /api/violations` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `DELETE /api/violations` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `GET /api/vest` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `GET /api/erp/status` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `POST /api/erp/retry` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `POST /api/erp/refresh` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `POST /api/scan` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `GET /api/cameras` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `POST /api/cameras/config` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `GET /api/cameras/{cam_index}/frame` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `POST /api/cameras` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `POST /api/cameras/test` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `POST /api/notify/test` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `POST /api/report/run` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `GET /api/reports` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `GET /api/reports/download` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `GET /api/faceid/status` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `GET /api/workers` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `POST /api/workers/capture-camera` | ✅ | Session; 401 with none, 403 if licence blocked |
-| `GET /api/attendance` | ✅ | Session; 401 with none, 403 if licence blocked |
+| `GET /api/state` | ✅ | Session; 401 with none |
+| `POST /api/model` | ✅ | Session; 401 with none |
+| `POST /api/settings` | ✅ | Session; 401 with none |
+| `POST /api/export` | ✅ | Session; 401 with none |
+| `GET /api/violations` | ✅ | Session; 401 with none |
+| `DELETE /api/violations` | ✅ | Session; 401 with none |
+| `GET /api/vest` | ✅ | Session; 401 with none |
+| `GET /api/erp/status` | ✅ | Session; 401 with none |
+| `POST /api/erp/retry` | ✅ | Session; 401 with none |
+| `POST /api/erp/refresh` | ✅ | Session; 401 with none |
+| `POST /api/scan` | ✅ | Session; 401 with none |
+| `GET /api/cameras` | ✅ | Session; 401 with none |
+| `POST /api/cameras/config` | ✅ | Session; 401 with none |
+| `GET /api/cameras/{cam_index}/frame` | ✅ | Session; 401 with none |
+| `POST /api/cameras` | ✅ | Session; 401 with none |
+| `POST /api/cameras/test` | ✅ | Session; 401 with none |
+| `POST /api/notify/test` | ✅ | Session; 401 with none |
+| `POST /api/report/run` | ✅ | Session; 401 with none |
+| `GET /api/reports` | ✅ | Session; 401 with none |
+| `GET /api/reports/download` | ✅ | Session; 401 with none |
+| `GET /api/faceid/status` | ✅ | Session; 401 with none |
+| `GET /api/workers` | ✅ | Session; 401 with none |
+| `POST /api/workers/capture-camera` | ✅ | Session; 401 with none |
+| `GET /api/attendance` | ✅ | Session; 401 with none |
 
-> ⚠️ No role is checked anywhere, in this build or in the restored guard: `admin`, `operator` and `viewer` exist but are unused. See [ADR-114](../02_design/adr/ADR-114_demo-build-bypasses-login-and-licence.md).
+> ⚠️ No role is checked anywhere, in this build or in the restored guard: `admin`, `operator` and `viewer` exist but are unused. See [ADR-114](../02_design/adr/ADR-114_demo-build-bypasses-login.md).
 
 ---
 
@@ -833,7 +757,7 @@ Status codes above were observed through direct ASGI calls on 2026-11-09.
 ### 17.2 Constraint Injection Block (Copy-Paste vào AI Prompt)
 
 ```
-[CONSTRAINT BLOCK — Module: Web & Licensing]
+[CONSTRAINT BLOCK — Module: Web & Access]
 Theo TDS STEELSIGHT-DET-WEB-IMP-001 và các ADR liên quan:
 
 1. New endpoints go in a feature router under `web/routes/`
@@ -843,7 +767,7 @@ Theo TDS STEELSIGHT-DET-WEB-IMP-001 và các ADR liên quan:
 5. Secrets are write-only through the API
 
 [CONTEXT BLOCK]
-- Bounded Context: Dashboard API, application state, sign-in and licences
+- Bounded Context: Dashboard API, application state and sign-in
 - Data Classification: Confidential
 - Existing interfaces: §8
 - Auth matrix: §16
@@ -881,8 +805,6 @@ Tests phải cover §13 Test Scenarios.
 |-----------|------------|
 | `state` | The single `AppState` instance |
 | Launch token | Random secret for one run of the app |
-| Machine lock | Licence tied to a hardware fingerprint |
-| Watermark | Highest clock value seen; detects rollback |
 | Public paths | Routes `auth_guard` would leave open once restored |
 | PII | Personally Identifiable Information |
 | DPO | Data Protection Officer |
@@ -893,7 +815,7 @@ Tests phải cover §13 Test Scenarios.
 | Document | Path |
 |----------|------|
 | Module map | `02_design/DETECTION-MODULE-MAP.md` |
-| Source | `steelsight/web/*`, `steelsight/licensing/*` |
+| Source | `steelsight/web/*` |
 | Requirements | `docs/REQUIREMENTS_SPECIFICATION.md` |
 
 ---

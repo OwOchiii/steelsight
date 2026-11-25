@@ -22,28 +22,24 @@ async def api_model(body: dict):
 
 @router.post("/api/settings")
 async def api_settings(body: dict):
-    allowed = {"confidence_threshold", "detect_imgsz", "violation_throttle_seconds",
+    allowed = {"confidence_threshold", "detect_imgsz",
                "save_evidence", "alarm_sound", "stream_fps_cap",
                # nhận diện khuôn mặt + luật an toàn
                "face_id_enabled", "face_match_threshold", "helmet_missing_seconds",
                "early_warning_enabled", "early_warning_seconds",
                "vest_missing_seconds", "vest_display_seconds", "violation_cooldown_seconds",
                # đồng bộ ERP (bí mật KHÔNG nhận ở đây — chỉ từ .env)
-               "erp_sync_enabled", "site_time_zone", "burst_window_seconds",
-               "burst_violation_limit", "gate_require_ppe", "gate_ppe_wait_seconds",
-               "scanner_identify_seconds", "scanner_toggle_minutes",
+               "erp_sync_enabled", "site_time_zone", "gate_require_ppe", "gate_ppe_wait_seconds",
+               "scanner_identify_seconds", "scanner_toggle_seconds",
                # dọn bằng chứng + ổ đĩa
                "evidence_retention_days", "disk_min_free_gb",
-               # cảnh báo Telegram
-               "telegram_enabled", "telegram_bot_token", "telegram_chat_id",
-               "telegram_min_gap_seconds",
                # báo cáo Excel hằng ngày + email
                "daily_report_enabled", "daily_report_hour", "report_embed_evidence",
                "report_email_enabled", "smtp_host", "smtp_port", "smtp_user",
                "smtp_password", "smtp_use_tls", "report_email_from", "report_email_to"}
     # Bí mật (token/mật khẩu): chỉ cập nhật khi gửi giá trị KHÁC RỖNG -> tránh xoá mất
     # khoá đã lưu khi UI gửi ô trống (UI không bao giờ hiển thị lại giá trị bí mật).
-    secret_keys = {"telegram_bot_token", "smtp_password"}
+    secret_keys = {"smtp_password"}
     updates = {}
     for k, v in body.items():
         if k not in allowed:

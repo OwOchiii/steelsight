@@ -28,10 +28,9 @@ SALT_BYTES = 16
 SESSION_TTL = 12 * 3600          # phiên sống 12 giờ
 COOKIE_NAME = "steelsight_session"
 
-# Chống brute-force
-_MAX_FAILS = 5                   # số lần sai trước khi bắt đầu khoá
-_LOCK_BASE = 5                   # giây; khoá = _LOCK_BASE * 2^(fails - _MAX_FAILS)
-_LOCK_MAX = 900                  # trần 15 phút
+# Chống brute-force (SRS BR-73): sai 5 lần -> khoá 15 phút
+_MAX_FAILS = 5
+_LOCK_SECONDS = 900
 
 USERS_DB = os.path.join(config.DATA_DIR, "users.db")
 
@@ -103,29 +102,6 @@ class AuthStore:
             self._conn.commit()
         return True, "OK"
 
-    def upsert_provisioned(self, username: str, salt_hex: str, hash_hex: str,
-                           iters: int, role: str = "operator") -> bool:
-        """
-        Tạo/cập nhật tài khoản LOCAL từ thông tin do máy chủ vendor cấp (salt+hash đã
-        băm sẵn — KHÔNG cần mật khẩu thô). Nhờ cùng thuật toán PBKDF2 nên đăng nhập
-        bằng đúng tài khoản vendor cấp sẽ khớp. Dùng khi kích hoạt bản quyền.
-        """
-        username = (username or "").strip()
-        if not username:
-            return False
-        try:
-            salt = bytes.fromhex(salt_hex)
-            pw_hash = bytes.fromhex(hash_hex)
-        except Exception:
-            return False
-        from datetime import datetime
-        with self._lock:
-            self._conn.execute(
-                "INSERT OR REPLACE INTO users VALUES (?,?,?,?,?,?)",
-                (username, salt, pw_hash, int(iters), role, datetime.now().isoformat()))
-            self._conn.commit()
-        return True
-
     def list_users(self) -> list:
         with self._lock:
             rows = self._conn.execute(
@@ -184,8 +160,7 @@ class AuthStore:
             count = (self._fails.get(key, (0, 0))[0]) + 1
             locked_until = 0.0
             if count >= _MAX_FAILS:
-                delay = min(_LOCK_MAX, _LOCK_BASE * (2 ** (count - _MAX_FAILS)))
-                locked_until = time.time() + delay
+                locked_until = time.time() + _LOCK_SECONDS
             self._fails[key] = (count, locked_until)
 
     def _clear_fail(self, username: str, ip: str):

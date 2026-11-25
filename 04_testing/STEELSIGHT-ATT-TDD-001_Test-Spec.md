@@ -31,6 +31,7 @@
 | Ngày | Người thực hiện | Nội dung thay đổi |
 |------|-----------------|-------------------|
 | `2026-11-06` | `Claude Code (Opus 5.5)` | Khởi tạo tài liệu — TDD spec cho Attendance |
+| `2026-11-17` | `Claude Code (Opus 5.5)` | ADR-026: added ATT-TC-044 for one queue row per angle |
 
 ---
 
@@ -396,6 +397,7 @@ assertThat(row.get("recorded_by")).isEqualTo(hse);
 | ATT-TC-040 | *(new)* A manual check-in links the worker's overlapping SCHEDULED shift so tags apply (gap G1) | COND-001 | HIGH | 🔴 |
 | ATT-TC-041 | *(new)* A worker sees their own visits (`CHECKIN_READ_OWN`), or the permission is removed (gap G12) | COND-008 | LOW | 🔴 |
 | ATT-TC-043 | *(new)* The ERP closes stale visits when detection hasn't (gap G7), e.g. on `/attendance` load | COND-004 | MEDIUM | 🔴 |
+| ATT-TC-044 | `RepositoryIntegrationTest` — `eachAngleIsItsOwnRowAndReplacingOneLeavesTheOthers`; `softDeletingAWorkerErasesTheirEmbedding` (with a LEFT row) | COND-009 (ADR-026) | HIGH | 🟢L |
 
 ---
 

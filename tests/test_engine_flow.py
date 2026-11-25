@@ -1,4 +1,4 @@
-"""Engine._process wiring: face only on the gate camera, gate events, violations sent to the ERP."""
+"""Engine._process wiring: gate events, SRS safety timers on every camera, face only as a suggestion."""
 import numpy as np
 
 from steelsight.core.domain import Detection, ViolationType
@@ -6,7 +6,6 @@ from steelsight.engine import Engine, EventBus
 from steelsight.gate.monitor import GateLine, GateMonitor
 from steelsight.people.identity import LinkBook
 from steelsight.safety.monitor import CooldownBook, SafetyMonitor
-from steelsight.safety.rules import CameraViolationState
 from steelsight.vision.tracker import SimpleTracker
 
 
@@ -30,21 +29,6 @@ class FakeFace:
         return {pid: {"worker_id": "7", "name": "W007", "score": 0.6} for _, pid in tracked}
 
 
-class FakeVest:
-    enabled = True
-
-    def __init__(self, links):
-        self.links = links
-
-    def update(self, cam, cam_name, frame, tracked, detections, identities, now):
-        """Same shape as VestService.update: identity comes from the active vest link."""
-        link = self.links.worker_for("12")
-        return {pid: {"vest_number": "12", "has_vest_box": True,
-                      "worker_id": link["worker_id"] if link else None,
-                      "name": link["name"] if link else None, "link": link}
-                for _, pid in tracked}
-
-
 class FakeStorage:
     def __init__(self):
         self.rows = []
@@ -64,9 +48,10 @@ class FakeOutbox:
         self.items.append(kind)
 
 
-def build(engine_db, cfg, cameras):
+def build(engine_db, cfg, cameras, face_on_ppe=True):
     cfg(HELMET_MISSING_SECONDS=0.0, VEST_MISSING_SECONDS=100.0, SAFETY_MIN_PERSON_PX=10,
-        GATE_LINE_MARGIN=0.02, GATE_IDENTIFY_SECONDS=8.0, TTS_ENABLED=False, ALARM_SOUND=False)
+        GATE_LINE_MARGIN=0.02, GATE_IDENTIFY_SECONDS=8.0, TTS_ENABLED=False, ALARM_SOUND=False,
+        FACE_ON_PPE_CAMERAS=face_on_ppe)
     links = LinkBook(engine_db)
     out = FakeOutbox()
     sent = []
@@ -79,11 +64,10 @@ def build(engine_db, cfg, cameras):
                            links, outbox=out)
 
     eng = Engine(cameras, FakeDetector(), FakeStorage(), EventBus(), face=face,
-                 vest=FakeVest(links), gate_factory=gate_factory, on_violation=sent.append)
+                 gate_factory=gate_factory, on_violation=sent.append)
     # What Engine.start() sets up, without opening cameras or threads.
     for i, cam in enumerate(cameras):
         eng._trackers[i] = SimpleTracker()
-        eng._states[i] = CameraViolationState(cam["name"])
         eng._safety[i] = SafetyMonitor(cam["name"], i, CooldownBook(), None)
         eng._stats[i] = {"online": True, "fps": 0, "persons": 0, "violations": 0}
         eng._fps_t0[i], eng._fps_n[i], eng._fps[i] = 0.0, 0, 0.0
@@ -104,20 +88,37 @@ def person(x):
     return Detection(cls_id=4, name="Person", conf=0.9, bbox=(x - 50, 200, x + 50, 700))
 
 
-def test_gate_camera_checks_in_and_zone_camera_reports_a_named_violation(engine, cfg):
-    eng, face, out, sent, links = build(engine, cfg, CAMS)
+def walk_through_gate(eng):
     frame = np.zeros((1000, 1000, 3), np.uint8)
     steps = range(200, 721, 20)                    # walk across the gate line, a few px per frame
     for x in steps:
-        eng._process(0, frame, [person(x), Detection(0, "Helmet", 0.9, (x - 20, 200, x + 20, 260))])
-    assert face.calls == [0] * len(steps)          # face recognition ran on the gate only
+        eng._process(0, frame, [person(x), Detection(0, "Helmet", 0.9, (x - 20, 200, x + 20, 260)),
+                                Detection(2, "Vest", 0.9, (x - 40, 320, x + 40, 520))])
+    return frame, len(steps)
+
+
+def test_gate_camera_checks_in_and_zone_camera_suggests_the_face(engine, cfg):
+    eng, face, out, sent, links = build(engine, cfg, CAMS)
+    frame, n = walk_through_gate(eng)
+    assert face.calls == [0] * n
     assert "gate_in" in out.items
-    assert links.worker_for("12")["user_id"] == 7
+    assert links.list() == []                      # CR-01: no vest link is made at the gate
 
     eng._process(1, frame, [person(400), Detection(1, "NoHelmet", 0.77, (370, 200, 430, 260))])
-    assert face.calls == [0] * len(steps)          # still not on the zone camera
+    assert face.calls[-1] == 1                     # BR-47: face is compared on the PPE camera too
     v = sent[-1]
     assert v.violation_type == ViolationType.MISSING_HELMET
     assert v.camera_code == "CAM-B2" and v.frame_size == (1000, 1000)
-    assert v.identity_source == "vest" and v.link["user_id"] == 7
+    # Only a suggestion with its similarity; the ERP starts it PENDING_REVIEW with no person.
+    assert v.identity_source == "face" and v.worker_id == "7" and v.suggestion_similarity == 0.6
+    assert v.subject_type == "suggested"
     assert eng.storage.rows[-1] is v
+
+
+def test_ppe_camera_without_face_matching_reports_no_suggestion(engine, cfg):
+    eng, face, out, sent, links = build(engine, cfg, CAMS, face_on_ppe=False)
+    frame, n = walk_through_gate(eng)
+    eng._process(1, frame, [person(400), Detection(1, "NoHelmet", 0.77, (370, 200, 430, 260))])
+    assert face.calls == [0] * n                   # face ran on the gate only
+    v = sent[-1]
+    assert v.worker_id is None and v.suggestion_similarity is None and v.identity_source == "none"

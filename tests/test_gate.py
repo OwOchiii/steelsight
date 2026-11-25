@@ -22,7 +22,8 @@ def box(x):
 
 @pytest.fixture
 def gate(engine, cfg):
-    cfg(GATE_LINE_MARGIN=0.02, GATE_IDENTIFY_SECONDS=8.0, GATE_REPEAT_SECONDS=30.0)
+    cfg(GATE_LINE_MARGIN=0.02, GATE_IDENTIFY_SECONDS=8.0, GATE_REPEAT_SECONDS=30.0,
+        GATE_REQUIRE_PPE=False)   # the PPE tests turn it on themselves
     # Vertical line at x = 0.5; the site is on the right.
     line = GateLine((0.5, 0.0), (0.5, 1.0), inside=(0.8, 0.5))
     links = LinkBook(engine)
@@ -33,12 +34,12 @@ def gate(engine, cfg):
     return g, links, out, log
 
 
-def walk(g, xs, t0=0.0, pid=1, face=None, vest=None, vest_worker=None, dt=0.1):
+def walk(g, xs, t0=0.0, pid=1, face=None, vest=None, dt=0.1):
+    """vest= is ignored by the gate now (CR-01); kept so callers show it has no effect."""
     events = []
     for k, x in enumerate(xs):
         ident = {pid: {"worker_id": face, "score": 0.62}} if face else {}
-        vi = {pid: {"vest_number": vest, "worker_id": vest_worker}} if (vest or vest_worker) else {}
-        events += g.process([(box(x), pid)], ident, vi, None, t0 + k * dt, frame_size=SIZE)
+        events += g.process([(box(x), pid)], ident, {}, None, t0 + k * dt, frame_size=SIZE)
     return events
 
 
@@ -53,28 +54,20 @@ def test_line_sides_and_dead_band():
     assert GateLine.from_config({"a": [0, 0]}) is None
 
 
-def test_entering_with_face_and_vest_checks_in_and_links(gate):
+def test_entering_with_a_face_checks_in_at_once(gate):
     g, links, out, log = gate
-    events = walk(g, [200, 300, 450, 600, 700], face="7", vest="012")
+    events = walk(g, [200, 300, 450, 600, 700], face="7")
     assert [e["direction"] for e in events] == ["in"]
     ev = events[0]
-    assert ev["user_id"] == 7 and ev["vest_code"] == "12" and ev["employee_code"] == "W007"
+    assert ev["user_id"] == 7 and ev["vest_code"] is None and ev["employee_code"] == "W007"
     kind, payload, lane, eid = out.items[0]
     assert kind == "gate_in" and lane == "db" and eid == ev["event_id"]
-    assert payload["user_id"] == 7 and payload["vest_code"] == "12"
-    assert payload["camera_code"] == "CAM-GATE" and payload["face_similarity"] == 62.0
-    assert payload["link_event_id"]
-    assert links.worker_for("12")["user_id"] == 7
+    assert payload["user_id"] == 7 and payload["camera_code"] == "CAM-GATE"
+    assert payload["face_similarity"] == 62.0
+    # CR-01: no vest number and no vest link
+    assert "vest_code" not in payload and "link_event_id" not in payload
+    assert links.count == 0
     assert log == events
-
-
-def test_entering_waits_for_the_vest_number_then_checks_in_without_it(gate):
-    g, links, out, _ = gate
-    assert walk(g, [200, 450, 700], face="7") == []          # waiting for OCR
-    events = walk(g, [700], t0=9.0, face="7")                 # timed out
-    assert events[0]["direction"] == "in" and events[0]["vest_code"] is None
-    assert out.items[0][1]["vest_code"] is None and out.items[0][1]["link_event_id"] is None
-    assert links.link_of_user(7) is None
 
 
 def test_entering_without_a_face_records_nothing(gate):
@@ -84,20 +77,27 @@ def test_entering_without_a_face_records_nothing(gate):
     assert out.items == [] and links.count == 0
 
 
-def test_leaving_by_vest_number_on_the_back_checks_out_and_unlinks(gate):
+def test_leaving_by_face_checks_out(gate):
     g, links, out, _ = gate
-    walk(g, [200, 450, 700], face="7", vest="12")
-    events = walk(g, [700, 450, 200], t0=40.0, pid=2, vest="12", vest_worker="7")
+    walk(g, [200, 450, 700], face="7")
+    events = walk(g, [700, 450, 200], t0=40.0, pid=2, face="7")
     assert [e["direction"] for e in events] == ["out"]
-    assert events[0]["user_id"] == 7 and events[0]["vest_code"] == "12"
+    assert events[0]["user_id"] == 7
     assert out.items[-1][0] == "gate_out" and out.items[-1][1]["user_id"] == 7
     assert "local_snapshot" in out.items[-1][1]
-    assert links.worker_for("12") is None
+
+
+def test_leaving_without_a_face_records_nothing(gate):
+    g, _, out, _ = gate
+    walk(g, [200, 450, 700], face="7")
+    assert walk(g, [700, 450, 200], t0=40.0, pid=2) == []
+    assert walk(g, [200], t0=50.0, pid=2) == []              # timed out
+    assert [k for k, *_ in out.items] == ["gate_in"]
 
 
 def test_stepping_back_over_the_line_cancels(gate):
     g, _, out, _ = gate
-    walk(g, [200, 450, 700, 450, 200], face="7")
+    walk(g, [200, 450, 700, 450, 200])                        # face not recognised yet
     assert walk(g, [200], t0=20.0, face="7") == []
     assert out.items == []
 
@@ -115,22 +115,14 @@ def test_repeat_crossing_in_the_same_direction_is_suppressed(gate):
     assert [k for k, *_ in out.items] == ["gate_in"]
 
 
-def test_vest_handover_moves_the_link(gate):
-    g, links, _, _ = gate
-    walk(g, [200, 450, 700], face="7", vest="12")
-    walk(g, [200, 450, 700], t0=50.0, pid=4, face="9", vest="12")
-    assert links.worker_for("12")["user_id"] == 9
-    assert links.link_of_user(7) is None
-
-
 def walk_ppe(g, xs, t0=0.0, pid=1, helmet_from=None, dt=0.1):
-    """Face + vest number + vest box throughout; hard hat seen from time `helmet_from` on."""
+    """Face + vest box throughout; hard hat seen from time `helmet_from` on."""
     events = []
     for k, x in enumerate(xs):
         t = t0 + k * dt
         ppe = {pid: {"vest": 0.9, **({"helmet": 0.9} if helmet_from is not None and t >= helmet_from else {})}}
         events += g.process([(box(x), pid)], {pid: {"worker_id": "7", "score": 0.6}},
-                            {pid: {"vest_number": "12", "has_vest_box": True}}, None, t,
+                            {}, None, t,
                             frame_size=SIZE, ppe_by_pid=ppe)
     return events
 
@@ -164,7 +156,6 @@ def test_require_ppe_times_out_and_still_checks_in_with_a_note(gate, cfg):
     assert events[0]["direction"] == "in"
     assert events[0]["note"] == "Vào thiếu mũ bảo hộ"
     assert out.items[0][1]["note"] == "Vào thiếu mũ bảo hộ"
-    assert links.worker_for("12")["user_id"] == 7            # vest still linked
 
 
 def test_helmet_in_hand_does_not_count_as_worn(cfg):
@@ -208,3 +199,56 @@ def test_separate_books_do_not_share(engine, cfg):
         g.code_of = lambda wid: {"7": "W007", "9": "W009"}.get(wid)
     assert walk(cams[0], [200, 300, 450, 600, 700], face="7", vest="012")
     assert walk(cams[1], [200, 300, 450, 600, 700], face="7", vest="012", t0=0.5)
+
+
+# --- TTS at the gate -------------------------------------------------------------------------------
+
+class FakeSpeaker:
+    def __init__(self):
+        self.said = []
+
+    def say(self, text):
+        self.said.append(text)
+        return True
+
+
+def test_checkin_speech_names_the_worker_and_what_is_missing():
+    from steelsight.gate.monitor import checkin_speech, checkout_speech
+    assert checkin_speech("Lan") == "Xin chào Lan, đã chấm công vào."
+    assert checkin_speech("Lan", ["helmet"]) == "Xin chào Lan, đã chấm công vào. Vui lòng đội mũ bảo hộ."
+    assert checkin_speech("Lan", ["vest", "helmet"]).endswith("Vui lòng đội mũ bảo hộ và mặc áo phản quang.")
+    assert checkout_speech("Lan") == "Tạm biệt Lan, đã chấm công ra."
+
+
+def test_full_ppe_check_in_speaks_the_name_only(gate, cfg):
+    g, _, _, _ = gate
+    cfg(GATE_REQUIRE_PPE=True, GATE_PPE_WAIT_SECONDS=5.0)
+    g.speaker = FakeSpeaker()
+    g.name_of = lambda wid: {"7": "Nguyễn Văn Bảy"}.get(wid)
+    events = walk_ppe(g, [200, 450, 700], helmet_from=0.0)
+    assert events[0]["missing_ppe"] == []
+    assert g.speaker.said == ["Xin chào Nguyễn Văn Bảy, đã chấm công vào."]
+
+
+def test_check_in_without_a_helmet_speaks_the_name_and_the_reminder(gate, cfg):
+    g, _, _, _ = gate
+    cfg(GATE_REQUIRE_PPE=True, GATE_PPE_WAIT_SECONDS=5.0)
+    g.speaker = FakeSpeaker()
+    g.name_of = lambda wid: {"7": "Nguyễn Văn Bảy"}.get(wid)
+    walk_ppe(g, [200, 450, 700])
+    assert g.speaker.said == []                               # still waiting for the hat
+    walk_ppe(g, [700], t0=5.3)
+    assert g.speaker.said == ["Xin chào Nguyễn Văn Bảy, đã chấm công vào. Vui lòng đội mũ bảo hộ."]
+
+
+def test_check_out_speaks_goodbye_and_falls_back_to_the_code(gate):
+    g, links, _, _ = gate
+    g.speaker = FakeSpeaker()
+    walk(g, [700, 450, 200], face="7")
+    assert g.speaker.said == ["Tạm biệt W007, đã chấm công ra."]
+
+
+def test_ppe_wait_is_on_by_default():
+    import os, re
+    src = open(os.path.join(os.path.dirname(__file__), "..", "steelsight", "core", "config.py"), encoding="utf-8").read()
+    assert re.search(r"^GATE_REQUIRE_PPE = True\b", src, re.M)

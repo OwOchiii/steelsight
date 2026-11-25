@@ -5,7 +5,7 @@ Một thread nền chạy định kỳ:
   1. Xoá các thư mục ngày trong evidence/<năm>/<ngày>/ cũ hơn EVIDENCE_RETENTION_DAYS
      (đồng thời xoá bản ghi tương ứng trong DB). Giữ mãi nếu retention = 0.
   2. Kiểm tra dung lượng trống của ổ chứa dữ liệu; xuống dưới DISK_MIN_FREE_GB thì
-     đẩy cảnh báo lên EventBus (dashboard hiển thị + Notifier gửi Telegram nếu bật).
+     đẩy cảnh báo lên EventBus (dashboard hiển thị).
 
 Chỉ dùng thư viện chuẩn. Không can thiệp pipeline nhận diện.
 """

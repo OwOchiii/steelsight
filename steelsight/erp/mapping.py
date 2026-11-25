@@ -2,22 +2,23 @@
 Chuyển dữ liệu của app sang ĐỊNH DẠNG ERP Steelsight (docs/erp_docs/database-design.md).
 
 Hàm thuần (không I/O) để test được không cần GPU / CSDL:
-  - loại vi phạm: missing_helmet -> NO_HARD_HAT, missing_vest / intruder -> NO_VEST,
-    missing_both -> HAI dòng (NO_HARD_HAT + NO_VEST). ERP không có loại "cả hai" / "người lạ".
+  - loại vi phạm (SRS BR-45, CR-06): missing_helmet -> NO_HARD_HAT, missing_vest / intruder -> NO_VEST,
+    missing_both -> MỘT dòng NO_HARD_HAT_AND_VEST. "Người lạ" do HSE xác nhận trên ERP (BR-52).
+  - người vi phạm chỉ là GỢI Ý (suggested_user_id + suggestion_similarity 0..1, BR-47/BR-48):
+    vi phạm luôn bắt đầu PENDING_REVIEW, HSE xác nhận người trên ERP.
   - độ tin cậy 0..1 -> 0..100 (numeric(5,2)); box pixel -> % khung hình.
   - thời gian luôn có múi giờ (timestamptz).
-  - số áo: so khớp theo CHỮ SỐ (bỏ ký tự khác + số 0 đầu) với ppe_vest.vest_code.
+  - số áo: chỉ dùng trên máy (ERP bỏ ppe_vest / ppe_linking, CR-01).
 """
 import re
 import uuid
-from collections import deque
 from datetime import datetime
-from typing import Deque, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 ERP_TYPES = {
     "missing_helmet": ("NO_HARD_HAT",),
     "missing_vest": ("NO_VEST",),
-    "missing_both": ("NO_HARD_HAT", "NO_VEST"),
+    "missing_both": ("NO_HARD_HAT_AND_VEST",),
     "intruder": ("NO_VEST",),
 }
 
@@ -47,6 +48,13 @@ def confidence_pct(conf: Optional[float]) -> Optional[float]:
     return round(min(100.0, max(0.0, float(conf) * 100.0)), 2)
 
 
+def similarity(score: Optional[float]) -> Optional[float]:
+    """Độ giống khuôn mặt -> numeric(4,3) trong 0..1 (ERP violation.suggestion_similarity)."""
+    if score is None:
+        return None
+    return round(min(1.0, max(0.0, float(score))), 3)
+
+
 def box_pct(bbox, width: int, height: int) -> Dict[str, Optional[float]]:
     """(x1,y1,x2,y2) pixel -> box_x/y/w/h theo % khung hình, kẹp trong 0..100."""
     if not bbox or not width or not height:
@@ -63,7 +71,7 @@ def box_pct(bbox, width: int, height: int) -> Dict[str, Optional[float]]:
 
 
 def vest_key(code) -> str:
-    """Khoá so khớp số áo: chỉ chữ số, bỏ số 0 đầu ('V-012' -> '12', '0' -> '0')."""
+    """Khoá so khớp số áo trên máy: chỉ chữ số, bỏ số 0 đầu ('V-012' -> '12', '0' -> '0')."""
     digits = re.sub(r"\D", "", str(code or ""))
     return digits.lstrip("0") or ("0" if digits else "")
 
@@ -75,12 +83,11 @@ def snapshot_object(kind: str, ts: datetime, event_id: str) -> str:
 
 def violation_rows(*, local_id: str, local_type: str, ts: datetime, confidence: float,
                    bbox, frame_size: Tuple[int, int], camera_code: str,
-                   local_snapshot: Optional[str], user_id: Optional[int] = None,
-                   link_id: Optional[int] = None, link_event_id: Optional[str] = None
-                   ) -> List[Tuple[str, dict]]:
+                   local_snapshot: Optional[str], suggested_user_id: Optional[int] = None,
+                   suggestion_similarity: Optional[float] = None) -> List[Tuple[str, dict]]:
     """
-    Một vi phạm cục bộ -> danh sách (event_id, payload) cho sự kiện outbox "violation".
-    "Thiếu cả hai" thành 2 dòng dùng CHUNG một ảnh trong bucket (tải lên idempotent).
+    Một vi phạm cục bộ -> [(event_id, payload)] cho sự kiện outbox "violation" (luôn đúng 1 dòng).
+    Gợi ý người chỉ gửi khi có cả mã người lẫn độ giống (0..1).
     """
     width, height = frame_size or (0, 0)
     obj = snapshot_object("violations", ts, local_id)
@@ -95,38 +102,10 @@ def violation_rows(*, local_id: str, local_type: str, ts: datetime, confidence: 
             **box_pct(bbox, width, height),
             "snapshot_path": obj,
             "local_snapshot": local_snapshot,
-            "user_id": int(user_id) if user_id is not None else None,
-            "link_id": int(link_id) if link_id is not None else None,
-            "link_event_id": link_event_id,
+            "suggested_user_id": int(suggested_user_id) if suggested_user_id is not None else None,
+            "suggestion_similarity": similarity(suggestion_similarity) if suggested_user_id is not None else None,
             "local_id": local_id,
         }
         out.append((eid, payload))
     return out
 
-
-class BurstCounter:
-    """
-    Đếm vi phạm theo cửa sổ trượt cho MỖI camera. Vượt ngưỡng -> trả về cảnh báo; sau đó
-    im lặng tới hết một cửa sổ (ERP còn chặn thêm: 1 thông báo HSE / 15 phút).
-    """
-
-    def __init__(self, window_seconds: float, limit: int):
-        self.window = float(window_seconds)
-        self.limit = int(limit)
-        self._hits: Dict[str, Deque[float]] = {}
-        self._last_alert: Dict[str, float] = {}
-
-    def add(self, camera_code: str, now: float, count: int = 1) -> Optional[dict]:
-        if self.limit <= 0 or self.window <= 0:
-            return None
-        q = self._hits.setdefault(camera_code, deque())
-        for _ in range(max(1, int(count))):
-            q.append(now)
-        while q and now - q[0] > self.window:
-            q.popleft()
-        last = self._last_alert.get(camera_code)
-        if len(q) >= self.limit and (last is None or now - last >= self.window):
-            self._last_alert[camera_code] = now
-            return {"violationCount": len(q), "windowSeconds": int(round(self.window)),
-                    "cameraCode": camera_code or None}
-        return None

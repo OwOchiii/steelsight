@@ -22,9 +22,6 @@ def api_faceid_status():
 def api_workers_list():
     """Công nhân có khuôn mặt READY trên ERP (đăng ký / xoá làm ở ERP)."""
     rows = state.gallery.list_workers()
-    for r in rows:
-        link = state.links.link_of_user(r["user_id"])
-        r["vest_code"] = link["vest_code"] if link else None
     return {"workers": rows, "count": len(rows), "source": "erp",
             "loaded_at": state.gallery.loaded_at}
 

@@ -98,16 +98,15 @@ STREAM_WIDTH = 800              # bề rộng tối đa của frame stream
 PROCESS_MAX_WIDTH = 1280        # frame cho nhận diện / vẽ / bằng chứng được thu nhỏ về bề rộng này
                                 # ngay trong thread camera (0 = giữ nguyên). Cắt mặt + số áo vẫn
                                 # lấy từ frame gốc nên không mất chi tiết.
+CAMERA_RECONNECT_SECONDS = 5.0  # camera mất hình: thử kết nối lại mỗi ngần này giây (BR-75)
 STREAM_JPEG_QUALITY = 80
 OPENCV_NUM_THREADS = 2
 
 # ---- Tracking (SimpleTracker IoU per-camera) ----
 TRACK_IOU_THRESHOLD = 0.3
 TRACK_MAX_AGE = 30              # frame không thấy thì xoá track
-PERSON_STALE_FRAMES = 90        # xoá khỏi bộ nhớ cảnh báo
 
 # ---- Cảnh báo ----
-VIOLATION_THROTTLE_SECONDS = 3.0   # cùng (người, loại) chỉ ghi lại sau ngần này giây
 SAVE_EVIDENCE = True               # lưu ảnh bằng chứng vi phạm
 ALARM_SOUND = True                 # bíp trên MÁY CHỦ (browser tự có âm thanh riêng)
 TORSO_VEST_INFERENCE = True        # suy luận thiếu áo khi model bỏ sót NoVest
@@ -124,35 +123,54 @@ FACE_DET_THRESHOLD = 0.5           # độ tin cậy tối thiểu của SCRFD k
 FACE_DET_SIZE = 320                # input SCRFD khi quét vùng đầu của người (nhỏ = nhanh)
 FACE_ENROLL_DET_SIZE = 640         # input SCRFD khi đăng ký từ ảnh chụp (ảnh lớn)
 FACE_MIN_PX = 36                   # bỏ qua mặt nhỏ hơn ngần này pixel (quá xa -> embedding kém)
-FACE_RECHECK_SECONDS = 1.0         # mỗi track chưa nhận ra: thử lại sau ngần này giây
-FACE_CONFIRM_HITS = 2              # số lần khớp CÙNG một người trước khi xác nhận danh tính
+FACE_RECHECK_SECONDS = 0.4         # mỗi track chưa nhận ra: thử lại sau ngần này giây (dày để bắt lúc nhìn thẳng)
+FACE_CONFIRMED_RECHECK_SECONDS = 5.0  # track đã nhận ra: kiểm tra lại thưa (phòng tracker đổi người cùng ID)
+FACE_CONFIRM_HITS = 2              # số lần khớp CÙNG một người trước khi xác nhận danh tính (BR-28)
+FACE_CONFIRM_GAP_SECONDS = 1.0     # các lần khớp được tính phải cách nhau ít nhất ngần này giây (BR-28)
+FACE_ON_PPE_CAMERAS = True         # nhận diện mặt cả trên camera PPE -> GỢI Ý người vi phạm cho HSE (BR-47)
+FACE_MAX_YAW = 45.0                # mặt quay ngang quá ngần này độ (ước lượng từ 5 điểm mốc): VẪN so khớp và bỏ phiếu,
+                                   # nhưng không khớp thì KHÔNG tính vào "người lạ" (mặt nghiêng điểm thấp là bình thường)
+FACE_DEBUG_OVERLAY = True          # vẽ dưới khung mặt: người giống nhất + điểm + góc quay (chẩn đoán nhận diện)
+FACE_UNKNOWN_HITS = 3              # số lần thấy mặt RÕ (đủ thẳng) mà không khớp ai trước khi gắn "người lạ"
 CHECKIN_WINDOW_SECONDS = 3.0       # gom PPE trong ngần này giây trước khi chốt chấm công
 
 # ---- CSDL cục bộ (SQLite, data/violations.db) ----
 # Lịch sử vi phạm + nhật ký cổng + liên kết áo đang hoạt động + OUTBOX đồng bộ ERP.
 # Nguồn sự thật là CSDL Supabase của ERP; bản cục bộ phục vụ dashboard và chạy khi mất mạng.
 
-# ---- Nhận diện SỐ ÁO PHẢN QUANG (EasyOCR) — định danh ở TẦM XA ----
-# Mặt chỉ nhận ra ở gần (cổng chấm công). Lúc chấm công, số in trên áo của CHÍNH người đó
-# được đọc và GẮN với mã nhân viên cho HẾT NGÀY -> ngoài công trường chỉ cần đọc số áo.
-VEST_ID_ENABLED = True
+# ---- Nhận diện SỐ ÁO PHẢN QUANG — ĐÃ BỎ theo SRS CR-01 ----
+# App không còn đọc số áo hay gắn áo với nhân viên; người vi phạm do HSE xác nhận trên ERP.
+# Các khoá dưới đây chỉ còn cho module steelsight/people/vest.py (không được nối vào app).
+VEST_ID_ENABLED = False
+VEST_ID_METHOD = "marker"          # cách đọc số áo: "marker" (ArUco in trên áo, ADR-122) | "ocr" (chữ số, EasyOCR)
+VEST_MARKER_DICT = "4X4_100"       # từ điển ArUco: 4X4 ô to nhất -> đọc xa nhất; đủ cho áo số 1..99
+VEST_MARKER_MAX_ID = 99            # chỉ nhận marker 1..99 (0 không dùng)
+VEST_MARKER_CONFIRM_HITS = 2       # số lần thấy LIÊN TIẾP cùng marker để xác nhận (marker không đọc nhầm)
 OCR_MODELS_DIR = os.path.join(MODELS_DIR, "easyocr")   # model EasyOCR (tải lần đầu, sau offline)
+OCR_DEBUG_DIR = os.path.join(DATA_DIR, "ocr_debug")    # ảnh chẩn đoán khi VEST_OCR_DEBUG
 VEST_OCR_MIN_CONF = 0.45           # độ tin cậy tối thiểu của 1 lần đọc số
 VEST_NUMBER_MIN_DIGITS = 1
 VEST_NUMBER_MAX_DIGITS = 4
 VEST_OCR_MIN_PX = 48               # vùng áo nhỏ hơn ngần này (cạnh ngắn) -> bỏ qua, số quá nhỏ
-VEST_OCR_RECHECK_SECONDS = 0.6     # mỗi track: đọc lại số áo sau ngần này giây
-VEST_OCR_CONFIRM_HITS = 2          # số lần đọc CÙNG một số trước khi xác nhận
+VEST_OCR_RECHECK_SECONDS = 0.4     # mỗi track: đọc lại số áo sau ngần này giây
+VEST_OCR_CONFIRM_HITS = 3          # số lần đọc LIÊN TIẾP cùng một số (mỗi lần >= VEST_OCR_CONFIRM_CONF) để xác nhận
+VEST_OCR_CONFIRM_CONF = 0.90       # độ tin cậy tối thiểu của 1 lần đọc để được tính vào chuỗi xác nhận;
+                                   # đọc thấp hơn bị bỏ qua (không cộng, không cắt chuỗi)
+VEST_OCR_DEBUG = True              # vẽ mọi số OCR đọc được (số:độ tin cậy) dưới người + lưu 40 ảnh cắt gần nhất
+                                   # đúng như OCR nhận vào data/ocr_debug/ (chẩn đoán đọc sai số)
+VEST_OCR_OSD_BAND = 0.07           # che dải trên + dưới của KHUNG HÌNH (tỉ lệ chiều cao) trước khi OCR: camera IP
+                                   # in giờ / ngày / tên camera ở đó -> người đứng gần thì OCR đọc nhầm số đồng hồ
+VEST_OCR_REQUIRE_VEST_BOX = False  # True: chỉ đọc số khi YOLO thấy áo. False: không thấy áo thì đọc
+                                   # vùng thân trên của người -> đọc được cả số trên giấy / thẻ cầm trước ngực
 
-# ---- Luật an toàn theo thời gian (khi VEST_ID_ENABLED) ----
+# ---- Luật an toàn theo thời gian (SRS BR-40 .. BR-45) ----
 EARLY_WARNING_ENABLED = True       # nhắc nhanh qua loa ("Vui lòng đội mũ bảo hộ.") — không ghi CSDL
 EARLY_WARNING_SECONDS = 1.5        # thiếu mũ / áo liên tục ngần này giây -> nhắc 1 lần
-HELMET_MISSING_SECONDS = 10.0      # không thấy mũ liên tục ngần này giây -> VI PHẠM (ghi CSDL + đọc tên)
+HELMET_MISSING_SECONDS = 10.0      # không thấy mũ liên tục ngần này giây -> VI PHẠM (ghi CSDL)
 VEST_MISSING_SECONDS = 3.0         # không thấy áo liên tục ngần này giây -> vi phạm / người lạ
 VEST_DISPLAY_SECONDS = 1.0         # không thấy box Vest ngần này giây -> tô ĐỎ người + "Thieu ao" trên video
                                    # (chỉ hiển thị; ghi vi phạm vẫn theo VEST_MISSING_SECONDS)
-VIOLATION_COOLDOWN_SECONDS = 60.0  # cùng người + cùng lỗi: chỉ ghi/đọc lại sau ngần này giây
-VEST_ID_WAIT_SECONDS = 2.0         # có áo nhưng chưa đọc được số: chờ OCR thêm tối đa ngần này
+VIOLATION_COOLDOWN_SECONDS = 60.0  # cùng người được track + cùng lỗi + cùng camera: chỉ ghi lại sau ngần này giây
 SAFETY_MIN_PERSON_PX = 40          # người thấp hơn ngần này pixel -> quá xa, không phán xét
 HELMET_HEAD_ZONE = 0.35            # mũ chỉ tính là ĐANG ĐỘI khi tâm nằm trong 35% phía trên box người
 
@@ -165,13 +183,11 @@ ERP_SYNC_ENABLED = False
 ERP_DB_URL = ""                    # .env STEELSIGHT_DB_URL: postgresql://steelsight_detection.<ref>:<pw>@<pooler>:5432/postgres?sslmode=require
 SUPABASE_URL = ""                  # .env SUPABASE_URL: https://<ref>.supabase.co
 SUPABASE_SERVICE_KEY = ""          # .env SUPABASE_SERVICE_KEY
-ERP_API_URL = "https://steelsight-erp.onrender.com"   # .env STEELSIGHT_ERP_URL để đổi
-DETECTION_API_KEY = ""             # .env STEELSIGHT_DETECTION_API_KEY (giống phía ERP)
-SNAPSHOT_BUCKET = "detection-snapshots"   # bucket private cho ảnh vi phạm + ảnh check-in
+SNAPSHOT_BUCKET = "evidence-photos"       # bucket private cho ảnh vi phạm + check-in (= ERP SUPABASE_EVIDENCE_BUCKET)
 FACE_PHOTO_BUCKET = "face-photos"         # bucket ERP lưu ảnh đăng ký khuôn mặt
 SITE_TIME_ZONE = "Asia/Ho_Chi_Minh"       # khớp APP_TIME_ZONE của ERP
 SYNC_RETRY_MAX_SECONDS = 60.0      # lỗi tạm thời: thử lại với backoff tối đa ngần này
-REFERENCE_REFRESH_SECONDS = 300.0  # nạp lại camera / áo / gallery khuôn mặt / liên kết áo
+REFERENCE_REFRESH_SECONDS = 300.0  # nạp lại camera / gallery khuôn mặt
 CLOSE_STALE_INTERVAL_SECONDS = 600.0   # gọi close_stale_check_ins() theo chu kỳ
 ENROLL_POLL_SECONDS = 30.0         # quét face_embedding PENDING
 # CSDL ERP cho đồng bộ (ghi check-in / vi phạm) VÀ màn hình cổng (/gate), LUÔN bằng vai trò hạn chế
@@ -184,22 +200,17 @@ DETECTION_DB_PASSWORD = ""         # .env DETECTION_DB_PASSWORD
 DETECTION_DB_PORT = 5432           # session pooler
 GATE_BOARD_REFRESH_SECONDS = 2.0   # đọc lại Supabase tối đa 1 lần / ngần này giây
 GATE_WINDOW_ON_START = True        # app desktop: tự mở cửa sổ màn hình cổng khi có camera cổng
-ALERT_TIMEOUT_SECONDS = 90.0       # ERP trên Render có thể đang ngủ -> cho thời gian thức dậy
 
 # ---- Cổng ra vào (camera vai trò "gate") ----
 GATE_LINE_MARGIN = 0.02            # vùng chết quanh vạch (tỉ lệ khung hình) chống rung
-GATE_IDENTIFY_SECONDS = 8.0        # sau khi qua vạch: chờ mặt / số áo tối đa ngần này
+GATE_IDENTIFY_SECONDS = 8.0        # sau khi qua vạch: chờ nhận ra mặt tối đa ngần này
 GATE_REPEAT_SECONDS = 30.0         # cùng người + cùng chiều: bỏ qua lần qua vạch lặp lại
-GATE_REQUIRE_PPE = False           # vào cổng: chờ thấy ĐỦ mũ + áo trước khi chốt check-in
+GATE_REQUIRE_PPE = True            # vào cổng: chờ thấy ĐỦ mũ + áo trước khi chốt check-in, đọc món còn thiếu
 # Máy quét khuôn mặt (camera vai trò "scanner", không cần vạch): quét lần 1 = vào, lần sau = ra.
-SCANNER_IDENTIFY_SECONDS = 3.0     # sau khi nhận ra mặt: chờ OCR số áo tối đa ngần này rồi check-in
-SCANNER_TOGGLE_MINUTES = 5.0       # quét lại trong ngần này phút (sau vào hoặc ra) -> bỏ qua
+SCANNER_IDENTIFY_SECONDS = 3.0     # giữ lượt quét đang chờ ít nhất ngần này giây trước khi bỏ
+SCANNER_TOGGLE_SECONDS = 300.0     # quét lại trong 5 phút (sau vào hoặc ra) -> bỏ qua; quá thì đổi vào <-> ra (BR-29)
 GATE_PPE_WAIT_SECONDS = 5.0        # chờ tối đa ngần này (từ lúc qua vạch); hết giờ vẫn check-in,
                                    # ghi chú món thiếu vào check_in.note (giờ vào = lúc qua vạch)
-
-# ---- Cảnh báo dồn dập cho HSE (POST /api/v1/detection/alerts) ----
-BURST_WINDOW_SECONDS = 600         # cửa sổ đếm vi phạm (10 phút)
-BURST_VIOLATION_LIMIT = 5          # >= ngần này vi phạm / cửa sổ / camera -> gửi cảnh báo
 
 # ---- Đọc cảnh báo bằng giọng nói tiếng Việt trên LOA MÁY CHỦ ----
 TTS_ENABLED = True
@@ -232,38 +243,9 @@ SITE_KEY = ""                   # khoá xác thực site (admin cấp)
 SITE_NAME = ""                  # tên hiển thị của site (tuỳ chọn)
 REPORT_SEND_EVIDENCE = False    # có gửi kèm ảnh bằng chứng không (mặc định KHÔNG — chỉ metadata)
 
-# ---- Bản quyền (license) ----
-# LICENSE_MODE quyết định cách kiểm tra giấy phép:
-#   "off"     -> không kiểm tra (nội bộ/thử nghiệm).
-#   "offline" -> key ký Ed25519 TỰ XÂY, xác minh NGAY TRÊN MÁY (không cần internet/server).
-#   "keygen"  -> license do keygen.sh cấp, xác minh OFFLINE bằng Ed25519 public key của tài
-#                khoản keygen (khớp app Vendor SteelSight-Vendor). KHUYẾN NGHỊ nếu dùng keygen.sh.
-#   "online"  -> heartbeat về máy chủ vendor (mô hình cũ, cần internet).
-LICENSE_MODE = "off"
-
-# ---- keygen.sh (chỉ dùng khi LICENSE_MODE="keygen") ----
-KEYGEN_API_BASE = "https://api.keygen.sh/v1"
-KEYGEN_ACCOUNT_ID = ""          # account id/slug keygen (vendor cấp khi build)
-KEYGEN_PUBLIC_KEY = ""          # Ed25519 public key (hex) của tài khoản keygen -> verify offline
-KEYGEN_VALIDATE_ONLINE = False  # khi có mạng: gọi keygen kiểm trạng thái thời gian thực (best-effort)
-
-# Heartbeat (chỉ dùng khi LICENSE_MODE="online"): gửi THÔNG TIN LICENSE/MÁY lên máy chủ
-# vendor. KHÔNG gửi hình ảnh/dữ liệu cá nhân.
-LICENSE_ENABLED = False
-VENDOR_URL = ""                 # ví dụ http://<IP-máy-vendor>:8770
-ACCOUNT_ID = ""                 # account_id vendor cấp cho doanh nghiệp
-LICENSE_KEY = ""                # license_key vendor cấp (cấp 1 lần)
-
 # ---- Tự dọn bằng chứng + giám sát ổ đĩa ----
 EVIDENCE_RETENTION_DAYS = 30    # tự xoá ảnh bằng chứng cũ hơn ngần này ngày (0 = giữ mãi)
 DISK_MIN_FREE_GB = 5.0          # cảnh báo khi dung lượng trống dưới mức này (GB)
-
-# ---- Cảnh báo Telegram (công tắc on/off) ----
-# Khi bật: gửi tin nhắn (kèm ảnh) cho mỗi vi phạm + cảnh báo hệ thống (ổ đĩa, mất camera).
-TELEGRAM_ENABLED = False
-TELEGRAM_BOT_TOKEN = ""         # token bot lấy từ @BotFather
-TELEGRAM_CHAT_ID = ""           # chat_id / group_id nhận cảnh báo
-TELEGRAM_MIN_GAP_SECONDS = 30   # cùng (camera, loại) chỉ gửi lại sau ngần này giây (chống spam)
 
 # ---- Báo cáo Excel hằng ngày ----
 DAILY_REPORT_ENABLED = True     # mỗi ngày tự xuất file .xlsx tổng hợp vi phạm ngày hôm trước
@@ -308,7 +290,6 @@ _OVERRIDABLE = {
     "stream_jpeg_quality": "STREAM_JPEG_QUALITY",
     "track_iou_threshold": "TRACK_IOU_THRESHOLD",
     "track_max_age": "TRACK_MAX_AGE",
-    "violation_throttle_seconds": "VIOLATION_THROTTLE_SECONDS",
     "save_evidence": "SAVE_EVIDENCE",
     "alarm_sound": "ALARM_SOUND",
     "torso_vest_inference": "TORSO_VEST_INFERENCE",
@@ -319,7 +300,13 @@ _OVERRIDABLE = {
     "face_det_size": "FACE_DET_SIZE",
     "face_min_px": "FACE_MIN_PX",
     "face_recheck_seconds": "FACE_RECHECK_SECONDS",
+    "face_confirmed_recheck_seconds": "FACE_CONFIRMED_RECHECK_SECONDS",
     "face_confirm_hits": "FACE_CONFIRM_HITS",
+    "face_confirm_gap_seconds": "FACE_CONFIRM_GAP_SECONDS",
+    "face_on_ppe_cameras": "FACE_ON_PPE_CAMERAS",
+    "face_max_yaw": "FACE_MAX_YAW",
+    "face_unknown_hits": "FACE_UNKNOWN_HITS",
+    "face_debug_overlay": "FACE_DEBUG_OVERLAY",
     "checkin_window_seconds": "CHECKIN_WINDOW_SECONDS",
     "erp_sync_enabled": "ERP_SYNC_ENABLED",
     "snapshot_bucket": "SNAPSHOT_BUCKET",
@@ -330,7 +317,6 @@ _OVERRIDABLE = {
     "reference_refresh_seconds": "REFERENCE_REFRESH_SECONDS",
     "close_stale_interval_seconds": "CLOSE_STALE_INTERVAL_SECONDS",
     "enroll_poll_seconds": "ENROLL_POLL_SECONDS",
-    "alert_timeout_seconds": "ALERT_TIMEOUT_SECONDS",
     "gate_line_margin": "GATE_LINE_MARGIN",
     "gate_identify_seconds": "GATE_IDENTIFY_SECONDS",
     "gate_repeat_seconds": "GATE_REPEAT_SECONDS",
@@ -338,22 +324,26 @@ _OVERRIDABLE = {
     "gate_ppe_wait_seconds": "GATE_PPE_WAIT_SECONDS",
     "vest_display_seconds": "VEST_DISPLAY_SECONDS",
     "scanner_identify_seconds": "SCANNER_IDENTIFY_SECONDS",
-    "scanner_toggle_minutes": "SCANNER_TOGGLE_MINUTES",
-    "burst_window_seconds": "BURST_WINDOW_SECONDS",
-    "burst_violation_limit": "BURST_VIOLATION_LIMIT",
-    "vest_id_enabled": "VEST_ID_ENABLED",
+    "scanner_toggle_seconds": "SCANNER_TOGGLE_SECONDS",
+    "vest_id_method": "VEST_ID_METHOD",
+    "vest_marker_dict": "VEST_MARKER_DICT",
+    "vest_marker_max_id": "VEST_MARKER_MAX_ID",
+    "vest_marker_confirm_hits": "VEST_MARKER_CONFIRM_HITS",
     "vest_ocr_min_conf": "VEST_OCR_MIN_CONF",
     "vest_number_min_digits": "VEST_NUMBER_MIN_DIGITS",
     "vest_number_max_digits": "VEST_NUMBER_MAX_DIGITS",
     "vest_ocr_min_px": "VEST_OCR_MIN_PX",
     "vest_ocr_recheck_seconds": "VEST_OCR_RECHECK_SECONDS",
     "vest_ocr_confirm_hits": "VEST_OCR_CONFIRM_HITS",
+    "vest_ocr_confirm_conf": "VEST_OCR_CONFIRM_CONF",
+    "vest_ocr_require_vest_box": "VEST_OCR_REQUIRE_VEST_BOX",
+    "vest_ocr_debug": "VEST_OCR_DEBUG",
+    "vest_ocr_osd_band": "VEST_OCR_OSD_BAND",
     "early_warning_enabled": "EARLY_WARNING_ENABLED",
     "early_warning_seconds": "EARLY_WARNING_SECONDS",
     "helmet_missing_seconds": "HELMET_MISSING_SECONDS",
     "vest_missing_seconds": "VEST_MISSING_SECONDS",
     "violation_cooldown_seconds": "VIOLATION_COOLDOWN_SECONDS",
-    "vest_id_wait_seconds": "VEST_ID_WAIT_SECONDS",
     "safety_min_person_px": "SAFETY_MIN_PERSON_PX",
     "helmet_head_zone": "HELMET_HEAD_ZONE",
     "tts_enabled": "TTS_ENABLED",
@@ -371,21 +361,8 @@ _OVERRIDABLE = {
     "site_key": "SITE_KEY",
     "site_name": "SITE_NAME",
     "report_send_evidence": "REPORT_SEND_EVIDENCE",
-    "license_mode": "LICENSE_MODE",
-    "keygen_api_base": "KEYGEN_API_BASE",
-    "keygen_account_id": "KEYGEN_ACCOUNT_ID",
-    "keygen_public_key": "KEYGEN_PUBLIC_KEY",
-    "keygen_validate_online": "KEYGEN_VALIDATE_ONLINE",
-    "license_enabled": "LICENSE_ENABLED",
-    "vendor_url": "VENDOR_URL",
-    "account_id": "ACCOUNT_ID",
-    "license_key": "LICENSE_KEY",
     "evidence_retention_days": "EVIDENCE_RETENTION_DAYS",
     "disk_min_free_gb": "DISK_MIN_FREE_GB",
-    "telegram_enabled": "TELEGRAM_ENABLED",
-    "telegram_bot_token": "TELEGRAM_BOT_TOKEN",
-    "telegram_chat_id": "TELEGRAM_CHAT_ID",
-    "telegram_min_gap_seconds": "TELEGRAM_MIN_GAP_SECONDS",
     "daily_report_enabled": "DAILY_REPORT_ENABLED",
     "daily_report_hour": "DAILY_REPORT_HOUR",
     "report_embed_evidence": "REPORT_EMBED_EVIDENCE",
@@ -426,9 +403,8 @@ _SECRET_ENV = {
     "STEELSIGHT_DB_URL": "ERP_DB_URL",
     "SUPABASE_URL": "SUPABASE_URL",
     "SUPABASE_SERVICE_KEY": "SUPABASE_SERVICE_KEY",
-    "STEELSIGHT_ERP_URL": "ERP_API_URL",
-    "STEELSIGHT_DETECTION_API_KEY": "DETECTION_API_KEY",
     "SUPABASE_FACE_BUCKET": "FACE_PHOTO_BUCKET",
+    "SUPABASE_EVIDENCE_BUCKET": "SNAPSHOT_BUCKET",       # cùng tên biến với ERP
     "DETECTION_DB_HOST": "DETECTION_DB_HOST",
     "DETECTION_DB_USER": "DETECTION_DB_USER",
     "DETECTION_DB_PASSWORD": "DETECTION_DB_PASSWORD",
@@ -489,8 +465,6 @@ def erp_storage_ready() -> bool:
     return bool(SUPABASE_URL and SUPABASE_SERVICE_KEY)
 
 
-def erp_api_ready() -> bool:
-    return bool(ERP_API_URL and DETECTION_API_KEY)
 
 
 def save_user_settings(updates: dict):
@@ -527,7 +501,6 @@ def public_settings() -> dict:
     return {
         "confidence_threshold": CONFIDENCE_THRESHOLD,
         "detect_imgsz": DETECT_IMGSZ,
-        "violation_throttle_seconds": VIOLATION_THROTTLE_SECONDS,
         "save_evidence": SAVE_EVIDENCE,
         "alarm_sound": ALARM_SOUND,
         "stream_fps_cap": STREAM_FPS_CAP,
@@ -535,8 +508,7 @@ def public_settings() -> dict:
         "face_id_enabled": FACE_ID_ENABLED,
         "face_match_threshold": FACE_MATCH_THRESHOLD,
         "face_min_px": FACE_MIN_PX,
-        # Số áo (OCR) + luật an toàn + giọng nói (KHÔNG trả mật khẩu CSDL)
-        "vest_id_enabled": VEST_ID_ENABLED,
+        # Luật an toàn + giọng nói (KHÔNG trả mật khẩu CSDL)
         "early_warning_enabled": EARLY_WARNING_ENABLED,
         "early_warning_seconds": EARLY_WARNING_SECONDS,
         "helmet_missing_seconds": HELMET_MISSING_SECONDS,
@@ -548,14 +520,11 @@ def public_settings() -> dict:
         "erp_sync_enabled": ERP_SYNC_ENABLED,
         "erp_db_set": bool(erp_db_params()),
         "erp_storage_set": bool(SUPABASE_URL and SUPABASE_SERVICE_KEY),
-        "erp_api_set": bool(ERP_API_URL and DETECTION_API_KEY),
         "site_time_zone": SITE_TIME_ZONE,
         "gate_require_ppe": GATE_REQUIRE_PPE,
         "gate_ppe_wait_seconds": GATE_PPE_WAIT_SECONDS,
         "scanner_identify_seconds": SCANNER_IDENTIFY_SECONDS,
-        "scanner_toggle_minutes": SCANNER_TOGGLE_MINUTES,
-        "burst_window_seconds": BURST_WINDOW_SECONDS,
-        "burst_violation_limit": BURST_VIOLATION_LIMIT,
+        "scanner_toggle_seconds": SCANNER_TOGGLE_SECONDS,
         "report_enabled": REPORT_ENABLED,
         "central_url": CENTRAL_URL,
         "site_name": SITE_NAME or SITE_ID,
@@ -563,10 +532,6 @@ def public_settings() -> dict:
         # Dọn bằng chứng + ổ đĩa
         "evidence_retention_days": EVIDENCE_RETENTION_DAYS,
         "disk_min_free_gb": DISK_MIN_FREE_GB,
-        # Telegram (KHÔNG trả token ra ngoài — chỉ báo đã đặt hay chưa)
-        "telegram_enabled": TELEGRAM_ENABLED,
-        "telegram_chat_id": TELEGRAM_CHAT_ID,
-        "telegram_token_set": bool(TELEGRAM_BOT_TOKEN),
         # Báo cáo hằng ngày + email (KHÔNG trả mật khẩu SMTP)
         "daily_report_enabled": DAILY_REPORT_ENABLED,
         "daily_report_hour": DAILY_REPORT_HOUR,

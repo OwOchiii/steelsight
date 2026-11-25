@@ -10,10 +10,13 @@ Theo dõi điểm CHÂN của mỗi track (giữa cạnh dưới box người); 
 Vùng chết GATE_LINE_MARGIN quanh vạch chống rung; đổi chiều khi chưa chốt = huỷ (bước lùi lại);
 cùng người + cùng chiều trong GATE_REPEAT_SECONDS = bỏ qua.
 
-GATE_REQUIRE_PPE (tuỳ chọn): khi vào, chờ thêm tới GATE_PPE_WAIT_SECONDS (tính từ lúc qua vạch)
+GATE_REQUIRE_PPE (mặc định bật): khi vào, chờ thêm tới GATE_PPE_WAIT_SECONDS (tính từ lúc qua vạch)
 để thấy ĐỦ mũ (đội trên đầu) + áo trên người. Hết giờ vẫn CHECK-IN — giờ vào luôn là lúc qua vạch —
-và ghi món còn thiếu vào ghi chú (check_in.note). Vi phạm thiếu mũ / áo vẫn do SafetyMonitor xử lý
-riêng (TTS sau 3 giây), check-in không bao giờ bị chặn.
+và ghi món còn thiếu vào ghi chú (check_in.note). Check-in không bao giờ bị chặn (SRS EX-05).
+
+Loa (speaker, gán từ ngoài): chốt vào -> đọc tên + "đã chấm công vào", kèm nhắc món PPE còn thiếu;
+chốt ra -> đọc tên + "đã chấm công ra". SafetyMonitor của camera cổng không đọc, nên mỗi lượt qua
+cổng chỉ có MỘT câu.
 """
 import os
 import threading
@@ -22,7 +25,7 @@ from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
 from steelsight.core import config
-from steelsight.erp.mapping import aware, snapshot_object, vest_key
+from steelsight.erp.mapping import aware, snapshot_object
 
 BBox = Tuple[int, int, int, int]
 Point = Tuple[float, float]
@@ -93,6 +96,24 @@ class RepeatBook:
             return False
 
 
+_PPE_REMINDER = {
+    ("helmet",): "Vui lòng đội mũ bảo hộ.",
+    ("vest",): "Vui lòng mặc áo phản quang.",
+    ("helmet", "vest"): "Vui lòng đội mũ bảo hộ và mặc áo phản quang.",
+}
+
+
+def checkin_speech(name: str, missing=()) -> str:
+    """Câu đọc khi chốt check-in. missing = các món chưa thấy, trong {"helmet", "vest"}."""
+    text = f"Xin chào {name}, đã chấm công vào."
+    key = tuple(k for k in ("helmet", "vest") if k in set(missing))
+    return f"{text} {_PPE_REMINDER[key]}" if key else text
+
+
+def checkout_speech(name: str) -> str:
+    return f"Tạm biệt {name}, đã chấm công ra."
+
+
 class GateMonitor:
     """Một camera cổng. Gọi process() mỗi frame sau khi có identities / vest_info."""
 
@@ -111,6 +132,7 @@ class GateMonitor:
         self._tracks: Dict[int, dict] = {}
         self._pending: Dict[int, dict] = {}
         self.repeats = repeats or RepeatBook()   # truyền chung 1 sổ cho mọi camera cổng
+        self.speaker = None             # tts.Speaker hoặc None (gán từ ngoài)
 
     def reset(self):
         self._tracks.clear()
@@ -182,10 +204,6 @@ class GateMonitor:
             if p["face"] is None or face["worker_id"] == p["face"]:
                 p["score"] = max(p["score"], float(face.get("score") or 0.0))
             p["face"] = face["worker_id"]
-        if vi.get("vest_number"):
-            p["vest"] = vi["vest_number"]
-        if vi.get("worker_id"):
-            p["vest_worker"] = vi["worker_id"]
         if "helmet" in ppe:
             p["helmet_seen"] = True
         if "vest" in ppe or vi.get("has_vest_box"):
@@ -199,19 +217,17 @@ class GateMonitor:
                     self._system(f"{self.cam_name}: có người vào nhưng không nhận ra khuôn mặt")
                 return None
             elapsed = now - p["t"]
-            if not p["vest"] and not timed_out and elapsed < float(config.GATE_IDENTIFY_SECONDS):
-                return None                     # chờ OCR đọc số áo thêm
             if (config.GATE_REQUIRE_PPE and not timed_out
                     and not (p["helmet_seen"] and p["vest_seen"])
                     and elapsed < float(config.GATE_PPE_WAIT_SECONDS)):
                 return None                     # chờ công nhân đội mũ / mặc áo
             self._pending.pop(pid, None)
             return self._commit_in(int(p["face"]), p, now)
-        uid = p["face"] or p["vest_worker"]
+        uid = p["face"]
         if not uid:
             if timed_out:
                 self._pending.pop(pid, None)
-                self._system(f"{self.cam_name}: có người ra nhưng không nhận ra (mặt / số áo)")
+                self._system(f"{self.cam_name}: có người ra nhưng không nhận ra khuôn mặt")
             return None
         self._pending.pop(pid, None)
         return self._commit_out(int(uid), p, now)
@@ -225,34 +241,28 @@ class GateMonitor:
         ts = p["ts"]
         event_id = str(uuid.uuid4())
         code = self._code_of(uid)
-        vest = vest_key(p["vest"]) if p["vest"] else None
-        link_event_id = str(uuid.uuid4()) if vest else None
         snap = self._save(p["crop"], "in", uid, ts)
-        if vest:
-            self.links.link(vest, uid, code, link_event_id, ts)
-        else:
-            self.links.unlink_user(uid)          # vào không mặc áo có số: không giữ áo cũ
         notes = []
+        missing = []
         if config.GATE_REQUIRE_PPE:
-            missing = [label for seen, label in ((p["helmet_seen"], "mũ bảo hộ"),
-                                                 (p["vest_seen"], "áo phản quang")) if not seen]
+            missing = [key for seen, key in ((p["helmet_seen"], "helmet"), (p["vest_seen"], "vest"))
+                       if not seen]
             if missing:
-                notes.append("Vào thiếu " + " và ".join(missing))
-        if not vest:
-            notes.append("không đọc được số áo")
+                labels = {"helmet": "mũ bảo hộ", "vest": "áo phản quang"}
+                notes.append("Vào thiếu " + " và ".join(labels[k] for k in missing))
         note = "; ".join(notes) or None
         ev = {"event_id": event_id, "direction": "in", "user_id": uid, "employee_code": code,
-              "vest_code": vest, "camera": self.cam_name, "face_score": round(p["score"], 3),
+              "vest_code": None, "camera": self.cam_name, "face_score": round(p["score"], 3),
               "ts": ts, "snapshot_path": snap, "note": note,
-              "helmet": p["helmet_seen"], "vest": p["vest_seen"]}
+              "helmet": p["helmet_seen"], "vest": p["vest_seen"], "missing_ppe": missing}
+        self._say(checkin_speech(self._spoken_name(uid), missing))
         if self.outbox is not None:
             self.outbox.put("gate_in", {
-                "user_id": uid, "at": aware(ts).isoformat(), "vest_code": vest,
-                "link_event_id": link_event_id, "camera_code": self.camera_code,
+                "user_id": uid, "at": aware(ts).isoformat(), "camera_code": self.camera_code,
                 "face_similarity": round(min(100.0, max(0.0, p["score"] * 100.0)), 2),
                 "local_snapshot": snap,
                 "snapshot_path": snapshot_object("check-ins", ts, event_id) if snap else None,
-                "note": note,
+                "note": note, "missing_ppe": missing,
             }, lane="db", event_id=event_id)
         self._log(ev)
         return ev
@@ -262,12 +272,12 @@ class GateMonitor:
             return None
         ts = p["ts"]
         event_id = str(uuid.uuid4())
-        vest = self.links.unlink_user(uid)
         snap = self._save(p["crop"], "out", uid, ts)
         ev = {"event_id": event_id, "direction": "out", "user_id": uid,
-              "employee_code": self._code_of(uid), "vest_code": vest, "camera": self.cam_name,
+              "employee_code": self._code_of(uid), "vest_code": None, "camera": self.cam_name,
               "face_score": round(p["score"], 3) if p["face"] else None, "ts": ts,
-              "snapshot_path": snap, "note": "nhận ra bằng mặt" if p["face"] else "nhận ra bằng số áo"}
+              "snapshot_path": snap, "note": None}
+        self._say(checkout_speech(self._spoken_name(uid)))
         if self.outbox is not None:
             self.outbox.put("gate_out", {"user_id": uid, "at": aware(ts).isoformat(),
                                          "local_snapshot": snap},
@@ -286,6 +296,20 @@ class GateMonitor:
             if n:
                 return n
         return str(uid)
+
+    def _spoken_name(self, uid: int) -> str:
+        """Họ tên (ERP V13) để đọc; chưa có thì mã nhân viên."""
+        namer = getattr(self, "name_of", None)
+        name = namer(str(uid)) if callable(namer) else None
+        return name or self._code_of(uid)
+
+    def _say(self, text: str):
+        if self.speaker is None:
+            return
+        try:
+            self.speaker.say(text)
+        except Exception as e:
+            print(f"[Gate] đọc loa lỗi: {e}")
 
     def _log(self, ev: dict):
         if self.local_log is not None:

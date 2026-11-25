@@ -5,6 +5,8 @@ Chỉ đọc. Một dòng xuất hiện ở đây nghĩa là lượt qua cổng 
 đúng điều công nhân cần biết khi nhìn màn hình. Giờ đổi sang múi giờ site ngay trong SQL nên
 không phụ thuộc múi giờ / tzdata của máy Windows.
 
+Không còn cột số áo (SRS CR-01: bỏ ppe_vest / ppe_linking).
+
 Họ tên (app_user.full_name): vai trò steelsight_detection đọc được từ migration V13 của ERP.
 CSDL chưa chạy V13 -> bị từ chối cột này -> tự lùi về mã nhân viên, thử lại sau NAME_RETRY_SECONDS.
 """

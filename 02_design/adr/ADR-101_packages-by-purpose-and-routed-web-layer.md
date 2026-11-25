@@ -23,7 +23,7 @@
 | C | Also split `config.py`, `detector.py`, `sync.py` | Tidiest | Most regression risk; `config` is read by nearly every module |
 
 ## Decision — Quyết định
-*We chose option B.* Packages are `core`, `vision`, `safety`, `people`, `gate`, `erp`, `records`, `licensing` and `web`; `engine.py` stays at the top because it joins them. `build_engine.py` moved to `scripts/`.
+*We chose option B.* Packages are `core`, `vision`, `safety`, `people`, `gate`, `erp`, `records` and `web`; `engine.py` stays at the top because it joins them. `build_engine.py` moved to `scripts/`.
 
 ## Rationale — Lý do
 It removes the worst structural problem at the lowest risk. Route bodies were copied unchanged by script, so the split can be checked mechanically.

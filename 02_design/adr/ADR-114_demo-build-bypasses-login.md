@@ -1,4 +1,4 @@
-# ADR-114 — The demo build bypasses sign-in and licence checks
+# ADR-114 — The demo build bypasses sign-in checks
 
 **Status:** `Accepted`
 **Date:** 2026-11-09
@@ -12,7 +12,7 @@
 ---
 
 ## Context — Bối cảnh
-The demo is built for quick model testing on a trusted machine, and the full sign-in and licence code already exists.
+The demo is built for quick model testing on a trusted machine, and the full sign-in code already exists.
 
 ## Options Considered — Các lựa chọn đã xem xét
 
@@ -52,7 +52,7 @@ It suits a controlled demo. It is not acceptable for a customer deployment.
 Theo ADR-114:
 1. Do NOT ship this bypass to a customer build.
 2. Restoring auth means removing the early return in `auth_guard` and restoring the `ws` session check together; the launch-token check (ADR-115) stays.
-3. Do NOT remove `AuthStore` or the licence modules while the demo bypass exists.
+3. Do NOT remove `AuthStore` while the demo bypass exists.
 ```
 
 ---

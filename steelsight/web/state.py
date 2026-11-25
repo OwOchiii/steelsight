@@ -1,4 +1,4 @@
-"""Toàn bộ trạng thái runtime của app và các thao tác đổi model / camera / bản quyền."""
+"""Toàn bộ trạng thái runtime của app và các thao tác đổi model / camera."""
 import os
 import threading
 import time
@@ -6,27 +6,22 @@ from typing import Optional
 
 from steelsight.core import config
 from steelsight.core import db as dbmod
-from steelsight.licensing import keygen as license_keygen
-from steelsight.licensing import offline as license_offline
 from steelsight.vision import optimizer
 from steelsight.vision.detector import Detector
 from steelsight.engine import Engine, EventBus
-from steelsight.erp.mapping import BurstCounter, violation_rows
+from steelsight.erp.mapping import violation_rows
 from steelsight.people.faceid import FaceService
 from steelsight.gate.board import GateBoard
-from steelsight.gate.monitor import GateLine, GateMonitor, RepeatBook
+from steelsight.gate.monitor import GateLine, GateMonitor, RepeatBook, checkin_speech, checkout_speech
 from steelsight.gate.scanner import ScannerMonitor
-from steelsight.people.identity import ErpGallery, LinkBook
-from steelsight.licensing.online import LicenseClient
+from steelsight.people.identity import ErpGallery, GalleryCache, LinkBook
 from steelsight.records.maintenance import Maintenance
-from steelsight.records.notify import Notifier
 from steelsight.erp.outbox import Outbox, SyncGate
 from steelsight.records.report import DailyReport
 from steelsight.records.reporter import Reporter
 from steelsight.records.storage import Storage
 from steelsight.erp.sync import ErpReference, ErpSync
 from steelsight.safety.tts import Speaker
-from steelsight.people.vest import VestService
 from steelsight.web.auth import AuthStore
 
 
@@ -36,9 +31,11 @@ class AppState:
     def __init__(self):
         self.bus = EventBus()
         self.storage = Storage()
-        # Danh tính + đồng bộ ERP (Supabase): gallery khuôn mặt, liên kết áo, outbox.
+        # Danh tính + đồng bộ ERP (Supabase): gallery khuôn mặt, outbox.
         self.gallery = ErpGallery()
-        self.links = LinkBook()
+        self.gallery_cache = GalleryCache()
+        self._load_cached_gallery()          # mất mạng lúc mở app vẫn nhận diện được
+        self.links = LinkBook()              # bản cũ (liên kết áo, CR-01): không còn ai ghi vào
         self._gate_repeats = RepeatBook()   # sổ qua cổng dùng chung mọi camera cổng
         self.outbox = Outbox()
         self.erp_out = SyncGate(self.outbox)     # chỉ ghi khi bật đồng bộ ERP
@@ -46,73 +43,51 @@ class AppState:
         self.gate_board = GateBoard()            # màn hình cổng: đọc check_in hôm nay
         self.face = FaceService(self.gallery, self.bus)
         self.speaker = Speaker()                 # TTS tiếng Việt trên loa máy chủ
-        self.vest = VestService(self.links, self.bus)   # OCR số áo + tra liên kết áo
-        self.vest.name_of = self.gallery.name_of        # nhãn theo áo cũng hiện họ tên
-        self.erp = ErpSync(self.outbox, self.reference, on_gallery=self.gallery.set_rows,
-                           on_links=self.links.seed, embedder=self.face.embed_photo,
-                           bus=self.bus)
-        self.burst = BurstCounter(config.BURST_WINDOW_SECONDS, config.BURST_VIOLATION_LIMIT)
+        self.erp = ErpSync(self.outbox, self.reference, on_gallery=self._gallery_from_erp,
+                           embedder=self.face.embed_photo, bus=self.bus)
         self.auth = AuthStore()
         self.reporter = Reporter(self.bus)
         self.maintenance = Maintenance(self.bus, self.storage)
-        self.notifier = Notifier(self.bus)
         self.daily_report = DailyReport(self.storage, self.bus)
         self.cameras = config.load_cameras()
-        self.license = LicenseClient(get_camera_count=lambda: len(self.cameras),
-                                     on_provision=self._provision_user)
+        self._erp_skipped: set = set()      # mã camera đã báo "không gửi ERP" (báo 1 lần / mã)
         self.detector: Optional[Detector] = None
         self.engine: Optional[Engine] = None
         self.exporting = False
         self._lock = threading.Lock()
-        # License offline (Ed25519) — xác minh trên máy, không cần internet.
-        self._license_str = license_offline.load_license()
-        self._offline_cache = None
-        self._offline_cache_at = 0.0
 
     # -- vòng đời -------------------------------------------------------
     def startup(self):
         try:
-            self.auth.backup()   # sao lưu users.db (tài khoản đã kích hoạt) mỗi lần mở
+            self.auth.backup()   # sao lưu users.db mỗi lần mở
         except Exception:
             pass
         self.detector = Detector(async_load=True, on_ready=lambda d: self._start_engine())
         self.face.start()       # nhận diện khuôn mặt + chấm công
         self.speaker.start()    # đọc cảnh báo bằng giọng nói
-        self.vest.start()       # EasyOCR số áo (nạp nền)
         self.erp.start()        # đồng bộ Supabase (chỉ hoạt động khi bật + có .env)
-        # Sinh sẵn mp3 câu "người lạ" cho từng camera -> lúc cảnh báo thật phát ngay.
+        # Sinh sẵn mp3 câu nhắc + câu cảnh báo của từng camera -> lúc cảnh báo thật phát ngay.
         try:
             from steelsight.safety.monitor import reminder_texts, speech_text
             from steelsight.core.domain import ViolationType
-            # Câu nhắc nhanh TRƯỚC (phát ngay khi cần), rồi câu "người lạ" theo camera.
+            kinds = (ViolationType.MISSING_HELMET, ViolationType.MISSING_VEST, ViolationType.MISSING_BOTH)
             self.speaker.prewarm(reminder_texts() +
-                                 [speech_text(ViolationType.INTRUDER, "intruder", None, None,
-                                              c.get("name", f"Camera {i + 1}"))
-                                  for i, c in enumerate(self.cameras)])
+                                 [speech_text(k, c.get("name", f"Camera {i + 1}"))
+                                  for i, c in enumerate(self.cameras) for k in kinds])
         except Exception:
             pass
+        self._prewarm_gate_speech()          # gallery từ bản sao offline đã nạp ở trên
         self.reporter.start()   # chỉ chạy nếu REPORT_ENABLED + đủ cấu hình
-        self.license.start()    # chỉ chạy nếu LICENSE_ENABLED + đủ cấu hình
         self.maintenance.start()  # tự dọn ảnh cũ + giám sát ổ đĩa
-        self.notifier.start()     # chỉ chạy nếu bật Telegram + đủ token/chat_id
         self.daily_report.start() # xuất báo cáo Excel hằng ngày
-        # License offline còn hiệu lực + đã có tài khoản nhúng -> tạo lại tài khoản local
-        # (phòng khi users.db bị xoá nhưng license.key vẫn còn).
-        try:
-            st = self.offline_state(force=True)
-            if st.get("ok") and self.auth.needs_setup():
-                self._provision_from_license(st.get("payload") or {})
-        except Exception:
-            pass
 
     def shutdown(self):
         self._stop_engine()
         self.face.stop()
-        self.vest.stop()
         self.erp.stop()
         self.gate_board.close()
         self.speaker.stop()
-        for c in (self.reporter, self.license, self.maintenance, self.notifier, self.daily_report):
+        for c in (self.reporter, self.maintenance, self.daily_report):
             try:
                 c.stop()
             except Exception:
@@ -120,14 +95,6 @@ class AppState:
         self.storage.close()
         self.auth.close()
         dbmod.dispose()
-
-    def restart_notifier(self):
-        try:
-            self.notifier.stop()
-        except Exception:
-            pass
-        self.notifier = Notifier(self.bus)
-        self.notifier.start()
 
     def restart_reporter(self):
         try:
@@ -142,12 +109,43 @@ class AppState:
             self._stop_engine_locked()
             self._gate_repeats = RepeatBook()   # mọi camera cổng dùng chung -> không check-in trùng
             self.engine = Engine(self.cameras, self.detector, self.storage, self.bus, face=self.face,
-                                 vest=self.vest, speaker=self.speaker,
+                                 speaker=self.speaker,
                                  gate_factory=self._make_gate, on_violation=self._to_erp)
             self.engine.start()
         self.bus.push("system", {"message": f"Engine chạy: {self.detector.backend_label}"})
 
     # -- ERP: cổng + vi phạm ------------------------------------------------
+    # -- Gallery khuôn mặt: ERP khi có mạng, bản sao trên đĩa khi mất mạng --------
+    def _load_cached_gallery(self):
+        try:
+            rows, at = self.gallery_cache.load(config.FACE_MODEL_PACK)
+        except Exception as e:
+            print(f"[FaceID] không đọc được bản sao gallery: {e}")
+            return
+        if rows:
+            self.gallery.set_rows(rows, source="cache", loaded_at=at)
+            print(f"[FaceID] gallery từ bản sao offline: {self.gallery.worker_count} người, "
+                  f"{len(rows)} vector (đồng bộ lúc {time.strftime('%Y-%m-%d %H:%M', time.localtime(at))})")
+
+    def _gallery_from_erp(self, rows):
+        """Đồng bộ ERP thành công -> nạp RAM rồi ghi đè bản sao (ERP trả 0 dòng thì bản sao cũng rỗng)."""
+        self.gallery.set_rows(rows, source="erp")
+        self._prewarm_gate_speech()
+        try:
+            self.gallery_cache.save(rows, config.FACE_MODEL_PACK)
+        except Exception as e:
+            print(f"[FaceID] không ghi được bản sao gallery: {e}")
+
+    def _prewarm_gate_speech(self):
+        """Sinh sẵn câu chào / tạm biệt của từng công nhân -> cổng đọc ngay, cả khi mất mạng sau đó."""
+        if not config.TTS_ENABLED:
+            return
+        texts = []
+        for w in self.gallery.list_workers():
+            texts += [checkin_speech(w["name"]), checkout_speech(w["name"])]
+        if texts:
+            self.speaker.prewarm(texts)
+
     def _make_gate(self, i: int, cam: dict):
         """"gate" có vạch cổng hợp lệ -> GateMonitor; "scanner" -> ScannerMonitor; còn lại None."""
         role = str(cam.get("role") or "zone").lower()
@@ -158,6 +156,7 @@ class AppState:
                                repeats=self._gate_repeats)
             s.code_of = self.gallery.code_of
             s.name_of = self.gallery.name_of
+            s.speaker = self.speaker
             return s
         if role != "gate":
             return None
@@ -171,39 +170,52 @@ class AppState:
                         self.links, outbox=self.erp_out, bus=self.bus,
                         local_log=self.storage.log_gate, repeats=self._gate_repeats)
         g.code_of = self.gallery.code_of
+        g.name_of = self.gallery.name_of
+        g.speaker = self.speaker
         return g
 
     def _to_erp(self, v):
-        """Vi phạm cục bộ -> dòng ERP trong outbox + đếm cảnh báo dồn dập (popup, báo HSE)."""
-        link = v.link or {}
-        user_id = None
-        if v.identity_source == "face" and v.worker_id and not link:
-            user_id = int(v.worker_id)
+        """
+        Vi phạm cục bộ -> MỘT dòng ERP trong outbox (BR-45). Người do khuôn mặt nhận ra chỉ là GỢI Ý
+        kèm độ giống (BR-47); ERP báo HSE trực ca cho từng vi phạm (BR-54), không cảnh báo dồn dập.
+        """
+        sync_code = self._erp_camera_code(v.camera_code or "")
+        if sync_code is None:
+            return
+        suggested = None
+        if v.identity_source == "face" and v.worker_id:
+            try:
+                suggested = int(v.worker_id)
+            except (TypeError, ValueError):
+                suggested = None
         rows = violation_rows(
             local_id=v.id, local_type=v.violation_type.value, ts=v.timestamp,
             confidence=v.confidence, bbox=v.bbox, frame_size=v.frame_size,
-            camera_code=v.camera_code or "", local_snapshot=v.evidence_path, user_id=user_id,
-            link_id=link.get("link_id"), link_event_id=link.get("link_event_id"))
+            camera_code=sync_code, local_snapshot=v.evidence_path, suggested_user_id=suggested,
+            suggestion_similarity=v.suggestion_similarity if suggested is not None else None)
         for eid, payload in rows:                  # SyncGate bỏ qua khi tắt đồng bộ ERP
             self.erp_out.put("violation", payload, lane="db", event_id=eid)
-        self.burst.window = float(config.BURST_WINDOW_SECONDS)
-        self.burst.limit = int(config.BURST_VIOLATION_LIMIT)
-        alert = self.burst.add(v.camera_code or "", time.time(), count=len(rows))
-        if alert:
-            from steelsight.erp.mapping import aware
-            self.erp_out.put("alert", {**alert, "detectedAt": aware(v.timestamp).isoformat()},
-                             lane="api")
-            self._push_burst_popup(alert, v.location or v.camera_code or "?")
 
-    def _push_burst_popup(self, alert: dict, camera: str):
-        """Popup trên dashboard (Notifier cũng gửi Telegram nếu bật) — chạy cả khi ERP chưa bật."""
-        count, minutes = alert["violationCount"], max(1, round(alert["windowSeconds"] / 60))
-        if config.ERP_SYNC_ENABLED and config.erp_api_ready():
-            hse = "Đang báo cho nhân viên HSE qua ERP."
-        else:
-            hse = "CHƯA báo được cho HSE: ERP chưa bật hoặc thiếu API key."
-        self.bus.push("alert", {"level": "critical", "category": "burst", "camera": camera,
-                                "message": f"Camera {camera}: {count} vi phạm trong {minutes} phút. {hse}"})
+    def _erp_camera_code(self, code: str) -> Optional[str]:
+        """
+        Mã camera dùng để gửi vi phạm lên ERP, hoặc None = chỉ lưu cục bộ, không gửi.
+        Không gửi khi camera chưa khai "Mã ERP" (mã tự sinh như CAM-537 ERP không có) hoặc khi đã
+        nạp danh sách camera của ERP mà mã không có trong đó — ERP sẽ từ chối, chỉ làm đầy hàng lỗi.
+        Mất mạng (chưa nạp được danh sách) thì vẫn gửi theo mã đã khai.
+        """
+        explicit = any(str(c.get("code") or "").strip() == code for c in self.cameras) if code else False
+        reason = None
+        if not explicit:
+            reason = "chưa khai Mã ERP"
+        elif self.reference.loaded_at and not self.reference.has_camera(code):
+            reason = f"ERP không có camera '{code}'"
+        if reason is None:
+            return code
+        if code not in self._erp_skipped:
+            self._erp_skipped.add(code)
+            self.bus.push("system", {"message": f"Camera {code or '?'}: {reason} — vi phạm chỉ lưu trên máy, "
+                                                f"không gửi ERP. Khai Mã ERP trong phần Camera để gửi."})
+        return None
 
     def _stop_engine(self):
         with self._lock:
@@ -229,18 +241,6 @@ class AppState:
         # Đổi cấu hình báo cáo trung tâm -> khởi động lại reporter.
         if any(k.startswith(("report_", "central_", "site_")) for k in updates):
             self.restart_reporter()
-        # Đổi cấu hình Telegram -> khởi động lại notifier (bật/tắt theo công tắc).
-        if any(k.startswith("telegram_") for k in updates):
-            self.restart_notifier()
-        # Đổi cấu hình bản quyền -> khởi động lại license heartbeat.
-        if any(k.startswith(("license_", "vendor_", "account_")) for k in updates):
-            try:
-                self.license.stop()
-            except Exception:
-                pass
-            self.license = LicenseClient(get_camera_count=lambda: len(self.cameras),
-                                         on_provision=self._provision_user)
-            self.license.start()
         # imgsz đổi -> backend có thể khoá shape -> nạp lại model cho chắc.
         if "detect_imgsz" in updates:
             self.switch_model(config.MODEL_PATH)
@@ -287,6 +287,29 @@ class AppState:
         return True
 
     # -- payload trạng thái cho UI ---------------------------------------
+    def zone_summary(self, stats: dict) -> list:
+        """
+        Số người / số người vi phạm đang thấy, gộp theo khu vực ERP của camera (camera.zone_id,
+        ghép theo Mã ERP). Camera chưa gán khu vực vào nhóm "Chưa gán khu vực".
+        Cộng dồn các camera: 2 camera nhìn chồng lên nhau thì 1 người bị đếm 2 lần.
+        """
+        eng = self.engine
+        cams = eng.cameras if eng is not None else self.cameras
+        ref = self.reference.cameras
+        zones: dict = {}
+        for i, cam in enumerate(cams):
+            st = stats.get(i) or {}
+            hit = ref.get(str(cam.get("code") or "").strip())
+            name = (hit or {}).get("zone_name") or "Chưa gán khu vực"
+            z = zones.setdefault(name, {"zone": name, "linked": hit is not None, "cameras": 0,
+                                        "online": 0, "persons": 0, "violators": 0})
+            z["cameras"] += 1
+            if st.get("online"):
+                z["online"] += 1
+                z["persons"] += int(st.get("persons") or 0)
+                z["violators"] += int(st.get("violations") or 0)
+        return sorted(zones.values(), key=lambda z: (not z["linked"], z["zone"]))
+
     def snapshot(self) -> dict:
         det = self.detector
         return {
@@ -302,135 +325,30 @@ class AppState:
             "settings": config.public_settings(),
             "exporting": self.exporting,
             "kpi": self.storage.counts_today(),
+            "on_site": self._on_site(),
             "report": {**config.report_status(),
                        "sent": self.reporter.sent_count,
                        "error": self.reporter.last_error},
-            "license": self.license_info(),
             "disk": config.disk_status(),
-            "telegram": {"active": Notifier.configured(),
-                         "sent": self.notifier.sent_count,
-                         "error": self.notifier.last_error},
             "daily_report": {"enabled": bool(config.DAILY_REPORT_ENABLED),
                              "email": bool(config.REPORT_EMAIL_ENABLED),
                              "last_file": os.path.basename(self.daily_report.last_file)
                              if self.daily_report.last_file else "",
                              "error": self.daily_report.last_error},
             "face_id": self.face.status(),
-            "vest_id": self.vest.status(),
             "erp": self.erp.status(),
             "tts": self.speaker.status(),
             "database": dbmod.status(),
         }
 
+    def _on_site(self) -> int:
+        try:
+            return self.storage.on_site_now()
+        except Exception:
+            return 0
+
     def user_role(self, username) -> str:
         return self.auth.role_of(username) if username else ""
-
-    def _provision_user(self, login: dict) -> bool:
-        """Tạo tài khoản đăng nhập local từ thông tin vendor cấp (vai trò admin của deployment)."""
-        return self.auth.upsert_provisioned(
-            login.get("username", ""), login.get("salt_hex", ""), login.get("hash_hex", ""),
-            int(login.get("iters", 200000)), role="admin")
-
-    def activate(self, vendor_url: str, account_id: str, license_key: str) -> dict:
-        """Kích hoạt bản quyền + nạp tài khoản đăng nhập do vendor cấp (chạy đồng bộ)."""
-        config.save_user_settings({"license_enabled": True, "vendor_url": vendor_url,
-                                   "account_id": account_id, "license_key": license_key})
-        try:
-            self.license.stop()
-        except Exception:
-            pass
-        self.license = LicenseClient(get_camera_count=lambda: len(self.cameras),
-                                     on_provision=self._provision_user)
-        body = self.license._beat() or {}          # 1 nhịp đồng bộ -> provision ngay
-        self.license.start()
-        login = body.get("login") or {}
-        return {"ok": bool(body.get("ok")), "status": self.license.status,
-                "username": login.get("username")}
-
-    # -- License OFFLINE (Ed25519 tự xây / keygen.sh — đều xác minh trên máy) ----
-    def _license_module(self):
-        """Chọn module verify theo LICENSE_MODE: keygen.sh hay Ed25519 tự xây."""
-        return license_keygen if str(config.LICENSE_MODE or "").lower() == "keygen" else license_offline
-
-    def offline_state(self, force: bool = False) -> dict:
-        """Xác minh license đang lưu (cache 60s để không verify mỗi request)."""
-        now = time.time()
-        if force or self._offline_cache is None or (now - self._offline_cache_at) > 60:
-            self._offline_cache = self._license_module().verify(self._license_str)
-            self._offline_cache_at = now
-        return self._offline_cache
-
-    def license_ok(self) -> bool:
-        """App có được phép chạy không (theo LICENSE_MODE)."""
-        mode = str(config.LICENSE_MODE or "off").lower()
-        if mode == "off":
-            return True
-        if mode == "online":
-            return not self.license.blocked
-        return bool(self.offline_state().get("ok"))   # offline / keygen
-
-    def license_status(self) -> str:
-        mode = str(config.LICENSE_MODE or "off").lower()
-        if mode == "online":
-            return self.license.status
-        if mode in ("offline", "keygen"):
-            return self.offline_state().get("status", "")
-        return "off"
-
-    def license_message(self) -> str:
-        return self._license_module().STATUS_MESSAGE.get(self.license_status(), "")
-
-    def license_info(self) -> dict:
-        """Tóm tắt license cho UI (mọi chế độ)."""
-        mode = str(config.LICENSE_MODE or "off").lower()
-        info = {"mode": mode, "ok": self.license_ok(), "status": self.license_status()}
-        if mode in ("offline", "keygen"):
-            p = self.offline_state().get("payload") or {}
-            info.update({"customer": p.get("customer", ""), "expiry": p.get("expiry", ""),
-                         "max_cameras": p.get("max_cameras"),
-                         "entitlements": p.get("entitlements", []),
-                         "message": self.license_message()})
-        return info
-
-    def _provision_from_license(self, payload: dict) -> bool:
-        """Tạo tài khoản đăng nhập local từ khối 'login' nhúng trong license (offline)."""
-        login = payload.get("login") or {}
-        if not login.get("username"):
-            return False
-        return self.auth.upsert_provisioned(
-            login.get("username", ""), login.get("salt_hex", ""), login.get("hash_hex", ""),
-            int(login.get("iters", 200000)), role=login.get("role", "admin"))
-
-    def activate_offline(self, license_str: str, username: str = "", password: str = "") -> dict:
-        """
-        Kích hoạt bằng license offline (Ed25519 tự xây HOẶC keygen.sh) — verify trên máy,
-        lưu license, rồi tạo tài khoản đăng nhập:
-          - mode 'offline': dùng tài khoản NHÚNG trong license (vendor đặt sẵn).
-          - mode 'keygen' : tạo tài khoản admin từ username/password khách nhập (license keygen
-            không nhúng tài khoản). Chỉ tạo khi máy chưa có tài khoản nào.
-        """
-        mod = self._license_module()
-        res = mod.verify((license_str or "").strip())
-        if not res.get("ok"):
-            return {"ok": False, "status": res.get("status"),
-                    "error": mod.STATUS_MESSAGE.get(res.get("status"), "License không hợp lệ.")}
-        self._license_str = (license_str or "").strip()
-        license_offline.save_license(self._license_str)   # cùng nơi lưu (data/license.key)
-        self._offline_cache = res
-        self._offline_cache_at = time.time()
-        payload = res.get("payload") or {}
-        login_user = None
-        if str(config.LICENSE_MODE or "").lower() == "keygen":
-            if username and password and self.auth.needs_setup():
-                self.auth.create_user(username, password, role="admin")
-                login_user = username
-        else:
-            # CHỈ tạo tài khoản nhúng khi máy CHƯA có tài khoản nào -> tránh license string
-            # (không bí mật) ghi đè/reset mật khẩu admin đang dùng.
-            if self.auth.needs_setup():
-                self._provision_from_license(payload)
-            login_user = (payload.get("login") or {}).get("username")
-        return {"ok": True, "status": "valid", "payload_login": login_user}
 
 
 state = AppState()

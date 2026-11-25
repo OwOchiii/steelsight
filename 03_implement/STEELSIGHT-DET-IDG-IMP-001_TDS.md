@@ -12,7 +12,7 @@
 | **Reviewed by** | `[ ] Pending — Tech Lead` |
 | **DPO Sign-off** | `[ ] Pending` *(**required**: biometric data)* |
 | **Approved by** | `[ ] Pending — Principal Architect` |
-| **Last Review** | `2026-11-09` |
+| **Last Review** | `2026-11-17` |
 | **Based on EDS** | `v2.0` |
 
 ---
@@ -25,6 +25,8 @@
 |------|-----------------|-------------------|
 | 2026-11-09 | Claude Code (Opus 5.5) — documentation | Tạo tài liệu lần đầu, from the code as built after the package refactor |
 | 2026-11-09 | Claude Code (Opus 5.5) — documentation | v1.1: rebuilt from the source code. Added class diagrams and missing diagrams, Gherkin scenarios, separate NFR tables, module-specific deployment, verification and error sections |
+| 2026-11-17 | Claude Code (Opus 5.5) — documentation | Face matching at any angle with straight-on misses only toward Unknown (ADR-116), several photos per worker, offline gallery copy (ADR-117), vest OCR crop and reading rules (ADR-118), manual vest correction (ADR-120), scanner re-scan window in seconds, gate screen vest column, face and OCR diagnostics. `FaceService.update` now also returns `debug` and `face_bbox_full`; `VestService.update` returns `ocr_debug` |
+| 2026-11-17 | Claude Code (Opus 5.5) — documentation | Vest numbers from ArUco markers by default (ADR-122, `steelsight/people/marker.py`, `VEST_ID_METHOD`), OCR confirmation changed to 3 reads in a row at 0.90 (BR-IDG-016), unknown vest in a manual correction linked locally and cleared in the ERP (BR-IDG-013) |
 
 ---
 
@@ -64,7 +66,7 @@
 | **Tables** | `active_links`, `gate_events` (written here, defined in DPL) |
 | **Data Classification** | `Sensitive-PII` |
 | **Compliance Scope** | Luật 91/2025/QH15, NĐ 356/2025 — face vectors are biometric data; DPO review required |
-| **Upstream Dependencies** | VIS, InsightFace, EasyOCR, SYN (gallery and links) |
+| **Upstream Dependencies** | VIS, InsightFace, EasyOCR, OpenCV ArUco, SYN (gallery and links) |
 | **Downstream Consumers** | SAF, SYN, WEB |
 
 ---
@@ -92,6 +94,19 @@
 | ADR-105 | Decision | A virtual line decides entering from leaving | see ADR | — | [ADR-105](../02_design/adr/ADR-105_virtual-gate-line-decides-entry-and-exit.md) |
 | ADR-106 | Decision | Identify by face at the gate and by vest number in the zones | see ADR | — | [ADR-106](../02_design/adr/ADR-106_face-at-gate-vest-number-in-zones.md) |
 | ADR-111 | Decision | Detection records every crossing; the ERP judges attendance | see ADR | — | [ADR-111](../02_design/adr/ADR-111_detection-records-erp-judges-attendance.md) |
+| BR-IDG-009 | Business Rule | Every face is matched; only straight-on misses count toward Unknown | `FaceService._worker`, `estimate_yaw` | — | ADR-116 |
+| BR-IDG-010 | Business Rule | Best match over all of a worker's angles | `ErpGallery.match` | — | ADR-116 |
+| BR-IDG-011 | Business Rule | No-vest OCR crop, OSD band, zero-only reads ignored | `torso_crop`, `VestOCR.read_detail` | — | ADR-118 |
+| BR-IDG-012 | Business Rule | Scanner re-scan window of 15 s | `ScannerMonitor.direction_for` | — | — |
+| BR-IDG-013 | Business Rule | Manual vest correction while on site | `AppState.fix_vest`, `LinkBook.link` | — | ADR-120 |
+| BR-IDG-014 | Business Rule | Gate screen shows the vest linked at check-in | `GateBoard`, `gate.html` | — | — |
+| BR-IDG-015 | Business Rule | Vest number from an ArUco marker ID (1–99) in the person box | `MarkerReader.read_detail`, `marker_crop` | — | ADR-122 |
+| BR-IDG-016 | Business Rule | Identical reads in a row confirm the number | `VestService._worker` | — | ADR-122, ADR-118 |
+| ADR-116 | Decision | Every face is matched at any angle | see ADR | — | [ADR-116](../02_design/adr/ADR-116_match-faces-at-any-angle.md) |
+| ADR-117 | Decision | Offline copy of the face gallery | see ADR | — | [ADR-117](../02_design/adr/ADR-117_offline-face-gallery-cache.md) |
+| ADR-118 | Decision | Vest OCR crop and reading rules | see ADR | — | [ADR-118](../02_design/adr/ADR-118_vest-ocr-crop-and-reading-rules.md) |
+| ADR-120 | Decision | Manual vest number correction | see ADR | — | [ADR-120](../02_design/adr/ADR-120_manual-vest-number-correction.md) |
+| ADR-122 | Decision | Vest numbers from ArUco markers | see ADR | — | [ADR-122](../02_design/adr/ADR-122_vest-number-from-aruco-markers.md) |
 
 ---
 
@@ -296,8 +311,9 @@ VestService --> LinkBook
 `gate_events` and `active_links` are defined in `STEELSIGHT-DET-DPL-IMP-001` §5.2.
 
 ```python
-# FaceService.update(...)   -> {track_id: {"worker_id", "name", "score", "unknown", "face_bbox"}}
-# VestService.update(...)   -> {track_id: {"vest_number", "vest_conf", "has_vest_box", "ocr_pending",
+# FaceService.update(...)   -> {track_id: {"worker_id", "name", "score", "unknown", "face_bbox", "debug"}}
+#                              (engine adds "face_bbox_full", full-resolution, for the vest OCR crop)
+# VestService.update(...)   -> {track_id: {"vest_number", "vest_conf", "ocr_debug", "has_vest_box", "ocr_pending",
 #                                          "worker_id", "name", "link"}}   # worker and link come from LinkBook
 # LinkBook public row        -> {"worker_id", "user_id", "name", "vest_code", "link_id", "link_event_id", "linked_at"}
 # Gate commit event          -> {"event_id", "direction", "user_id", "employee_code", "vest_code", "camera",

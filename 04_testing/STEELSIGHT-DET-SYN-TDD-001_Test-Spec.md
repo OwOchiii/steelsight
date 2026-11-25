@@ -31,6 +31,7 @@
 | Ngày | Người thực hiện | Nội dung thay đổi |
 |------|-----------------|-------------------|
 | `2026-11-09` | `Claude Code (Opus 5.5)` | Khởi tạo tài liệu — TDD spec cho ERP Sync |
+| `2026-11-17` | `Claude Code (Opus 5.5)` | Added SYN-TC-027 to SYN-TC-037 for ADR-119 and ADR-120, and the V14 integration checks |
 
 ---
 
@@ -272,6 +273,17 @@ def test_example(engine, cfg):        # fresh database and restored config per t
 | SYN-TC-024 | *(new)* covers `ErpSync` | Backoff doubles and stops at 60 s — `BR-SYN-002` | MEDIUM | 🔴 |
 | SYN-TC-025 | *(new)* covers `ErpSync.process_enrolments` | An enrolment replaced meanwhile is not overwritten — `FR-5.1` | HIGH | 🔴 |
 | SYN-TC-026 | *(new)* covers `Outbox.purge_done` | Done rows are purged on a schedule (not implemented) — `ADR-108` | LOW | 🔴 |
+| SYN-TC-027 | `tests/test_sync.py` — `test_gallery_refresh_is_not_starved_by_a_failing_queue` | Reference refresh runs before a failing queue — `BR-SYN-009` | CRITICAL | 🟢V |
+| SYN-TC-028 | `tests/test_sync.py` — `test_vest_fix_moves_the_link_and_points_the_open_visit_at_it` | `vest_fix` relinks and updates the open visit — `ADR-120` | CRITICAL | 🟢V |
+| SYN-TC-029 | `tests/test_sync.py` — `test_vest_fix_sent_twice_creates_nothing_new` | `vest_fix` replay changes nothing — `BR-SYN-005` | HIGH | 🟢V |
+| SYN-TC-030 | `tests/test_sync.py` — `test_vest_fix_to_no_vest_unlinks_and_clears_the_visit` | `vest_fix` to no vest — `ADR-120` | MEDIUM | 🟢V |
+| SYN-TC-031 | `tests/test_sync.py` — `test_vest_fix_to_a_vest_the_erp_does_not_have_is_rejected` | Unknown vest is a permanent error — `ADR-120` | HIGH | 🟢V |
+| SYN-TC-032 | `tests/test_erp_queue_cleanup.py` — `test_clear_failed_removes_only_rejected_events` | Clear rejected events only — `BR-SYN-011` | HIGH | 🟢V |
+| SYN-TC-033 | `tests/test_erp_queue_cleanup.py` — `test_clear_pending_violations_keeps_attendance` | Clearing violations keeps attendance — `BR-SYN-011` | CRITICAL | 🟢V |
+| SYN-TC-034 | `tests/test_erp_queue_cleanup.py` — `test_camera_without_erp_code_is_not_sent` | No ERP code, not queued — `BR-SYN-010` | HIGH | 🟢V |
+| SYN-TC-035 | `tests/test_erp_queue_cleanup.py` — `test_code_unknown_to_erp_is_not_sent_once_the_list_is_loaded` | Unknown code not queued — `BR-SYN-010` | HIGH | 🟢V |
+| SYN-TC-036 | `tests/test_erp_queue_cleanup.py` — `test_known_code_is_sent_and_offline_still_queues` | Known code queued, offline too — `BR-SYN-010` | HIGH | 🟢V |
+| SYN-TC-037 | `tests/erp_integration_check.py` — `sections 10b and 8b` | V14 angle rows load, pose is read-only for detection, one row per angle; `vest_fix` on the real schema (32/32 checks) — `BR-SYN-006`, `ADR-120` | CRITICAL | 🟢V |
 
 ---
 

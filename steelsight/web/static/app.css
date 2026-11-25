@@ -110,6 +110,15 @@ b { font-variant-numeric: tabular-nums; }
 .kpi-warn { background: rgba(245, 158, 11, .15); }
 .kpi-danger { background: var(--danger-soft); color: var(--danger); }
 .kpi-conn { margin-left: auto; min-width: 0; }
+.zones { display: flex; gap: 8px; padding: 10px 20px 0; flex-wrap: wrap; }
+.zone {
+  display: flex; align-items: baseline; gap: 8px; padding: 6px 12px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px; font-size: 13px;
+}
+.zone small { color: var(--dim); font-size: 11px; }
+.zone.bad { border-color: var(--danger); background: var(--danger-soft); }
+.zone.bad .zone-nums { color: var(--danger); font-weight: 600; }
+.zone.unlinked b { color: var(--dim); font-style: italic; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); display: inline-block; }
 .dot.on { background: var(--ok); }
 .dot.off { background: var(--danger); }
@@ -370,6 +379,7 @@ b { font-variant-numeric: tabular-nums; }
   flex-shrink: 0;
 }
 .wcard-info { flex: 1; min-width: 0; }
+.btn-xs { padding: 1px 8px; font-size: 11px; margin-left: 6px; }
 .wcard-name { font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wcard-id { font-size: 11px; color: var(--accent); font-family: Consolas, monospace; }
 .wcard-sub { font-size: 11px; color: var(--dim); }

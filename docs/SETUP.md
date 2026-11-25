@@ -2,7 +2,7 @@
 
 How to get the detection app running on a Windows PC from scratch: prepare the models, install, connect to the ERP's Supabase, set up the cameras, and run it with the dashboard and the worker gate screen.
 
-This repository is the demo build. Sign-in and licensing are switched off (see `DEMO_README.md`), so there is no activation step.
+This repository is the demo build. Sign-in is switched off (see `DEMO_README.md`), so there is no account setup step.
 
 ## 1. What you need
 
@@ -95,7 +95,7 @@ To start the install again from scratch, delete `.venv` and run `setup.bat`.
 
 ## 4. Connect to the ERP's Supabase
 
-The detection app logs in as **`steelsight_detection`**, a limited database role the ERP's migrations create (ADR-004). It can write check-ins, check-outs, vest links, violations and face results, and read worker names and codes. It can't read password hashes, contact details or tickets, and can't change dispute decisions. The app never uses the ERP's own owner login (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`), even if it's in `.env`.
+The detection app logs in as **`steelsight_detection`**, a limited database role the ERP's migrations create (ADR-004). It can write check-ins, check-outs, violations (with a suggested person, never a confirmed one) and face results, and read worker names and codes. It can't read password hashes, contact details or tickets, and can't change dispute decisions. The app never uses the ERP's own owner login (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`), even if it's in `.env`.
 
 ### 4.1 Give the role a password (once per Supabase project)
 
@@ -142,11 +142,12 @@ The role already exists, but it can't log in until it has a password. The ERP mu
    SUPABASE_SERVICE_KEY=<the service_role key>
    SUPABASE_FACE_BUCKET=face-photos
 
-   # Burst alerts to the ERP (same value as on the ERP)
-   STEELSIGHT_DETECTION_API_KEY=<the shared key>
-   # Only if the ERP isn't at https://steelsight-erp.onrender.com
-   # STEELSIGHT_ERP_URL=https://<your service>.onrender.com
+   # Evidence photos: the same private bucket as the ERP's SUPABASE_EVIDENCE_BUCKET
+   SUPABASE_EVIDENCE_BUCKET=evidence-photos
    ```
+
+   There is no API key any more: the ERP alerts the HSE Officer on duty for each violation by itself
+   (SRS CR-02), and it sends every notice to workers (web first, then Zalo). Telegram is gone.
 
    - The app connects to port 5432 with `sslmode=require`. The network must allow port 5432 out (see section 7).
    - Instead of the three `DETECTION_DB_*` lines you can set one `STEELSIGHT_DB_URL=postgresql://steelsight_detection.<ref>:<password>@<host>:5432/postgres?sslmode=require`. It takes priority, but a password with `@`, `:` or `/` must then be URL-encoded.
@@ -171,7 +172,15 @@ Photos go to Supabase Storage:
 | Bucket | What | Created by |
 | --- | --- | --- |
 | `face-photos` | Enrolment photos, read by detection | The ERP setup |
-| `detection-snapshots` | `check-ins/<date>/<event id>.jpg`, `check-outs/<date>/<check_in id>.jpg`, and violation photos | The detection app, automatically, as a private bucket, on the first upload |
+| `evidence-photos` | `check-ins/<date>/<event id>.jpg`, `check-outs/<date>/<check_in id>.jpg`, and violation photos | The detection app, automatically, as a private bucket, on the first upload. The ERP reads it under the same name |
+
+### 4.4 Vest numbers are no longer used
+
+Since the SRS of 23/11/2026 (CR-01) the app doesn't read vest numbers or link vests to workers. A
+violation in a work zone carries the face the camera matched, if any, as a **suggestion**; the HSE
+Officer confirms the person in the ERP and picks from the zone's team when there is no suggestion.
+The old marker script (`scripts/make_vest_markers.py`) and `steelsight/people/vest.py` are no longer
+wired into the app.
 
 ## 5. Run
 
@@ -191,7 +200,7 @@ For development you can run it in a browser instead: `.venv\Scripts\python.exe r
    - the role: **Cổng** (gate) for the gate cameras, **Khu vực** (zone) for the others.
 3. For each gate camera, click **Vạch cổng** and draw the line across the doorway. Put the "inside" point on the site side. Crossing towards inside is a check-in; crossing the other way is a check-out.
 
-On each Hikvision camera's own web page, use H.264 (with H.264+ off), 2560×1440 at 15 fps, and a maximum shutter of 1/250 s, so walking workers and vest numbers aren't blurred.
+On each Hikvision camera's own web page, use H.264 (with H.264+ off), 2560×1440 at 15 fps, and a maximum shutter of 1/250 s, so walking workers and their faces aren't blurred.
 
 ### 5.2 Turn on the ERP sync (Settings → Đồng bộ ERP)
 

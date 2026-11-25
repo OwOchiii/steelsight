@@ -23,14 +23,10 @@
 Đóng gói thành 1 file `.exe` để gửi máy khác (không cần Python): chạy **`build_exe.ps1`**
 → thư mục `dist\SteelSightAI\SteelSightAI.exe`. Chi tiết + xử lý sự cố: `HUONG_DAN_CAI_DAT.md`.
 
-## Kích hoạt bản quyền
-Phần mềm hoạt động theo license do nhà cung cấp cấp. Vào **Cài đặt → Bản quyền**, nhập
-`Máy chủ vendor` (URL nhà cung cấp đưa), `account_id`, `license_key` → Lưu & kích hoạt.
-App gửi heartbeat license (tên máy/IP/phiên bản/số camera — **không gửi hình ảnh**) để
-xác thực giấy phép. Liên hệ nhà cung cấp nếu license hết hạn / bị tạm ngưng.
-
-> **App này CHỈ GIÁM SÁT.** Không có chức năng quản trị (tạo tài khoản, thêm máy con,
-> xem dữ liệu tổng hợp) — các quyền đó thuộc về **app Vendor** của nhà cung cấp.
+## Lần đầu chạy
+Máy chưa có tài khoản nào → màn hình đăng nhập hiện form **Tạo tài khoản quản trị**: nhập
+tên đăng nhập + mật khẩu (tối thiểu 8 ký tự) → tạo xong vào app luôn. Các lần sau chỉ cần
+đăng nhập bằng tài khoản đó.
 
 ## Tính năng
 - **Giám sát**: lưới camera realtime (LIVE/mất tín hiệu, FPS, số người, viền đỏ + nhấp nháy

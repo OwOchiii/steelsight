@@ -40,26 +40,14 @@ Chỉ **2 bước**:
 
 > Cài lại từ đầu: xoá thư mục `.venv` rồi chạy lại `setup.bat`.
 
-## 3. Khởi động & kích hoạt lần đầu
+## 3. Khởi động lần đầu
 1. Double-click **`run.bat`** (hoặc shortcut **SteelSight AI** trên Desktop) → mở cửa sổ ứng dụng.
-2. **Lần đầu** sẽ hiện màn hình **Kích hoạt**. Có 2 kiểu tuỳ bản nhà cung cấp giao:
-
-   **a) Kích hoạt OFFLINE (khuyến nghị cho công trường không có internet):**
-   - Màn hình hiện **Mã máy** của bạn → bấm 📋 sao chép, gửi cho nhà cung cấp (Zalo/điện thoại).
-   - Nhà cung cấp gửi lại **chuỗi License** → **dán** vào ô license, nhập **Tên đăng nhập +
-     Mật khẩu** → **Kích hoạt & đăng nhập**.
-   - **Không cần internet** ở bước này hay về sau. License gắn với **đúng máy** này.
-   - *(Áp dụng cho cả license tự cấp lẫn license phát hành qua **keygen.sh** — thao tác giống nhau.)*
-
-   **b) Kích hoạt ONLINE:** nhập **Tên đăng nhập · Mật khẩu · License key** → **Kích hoạt &
-   đăng nhập** (cần internet để liên hệ máy chủ nhà cung cấp).
+2. **Lần đầu** (máy chưa có tài khoản nào) sẽ hiện form **Tạo tài khoản quản trị**: nhập
+   **Tên đăng nhập + Mật khẩu** (tối thiểu 8 ký tự), nhập lại mật khẩu → **Tạo tài khoản &
+   đăng nhập**. Không cần internet.
 
    Các lần sau chỉ cần **đăng nhập** bằng tài khoản/mật khẩu đó.
 3. Bấm nút **🔊** ở góc phải thanh tiêu đề **một lần** để bật âm thanh cảnh báo bằng giọng nói.
-
-> **Hết hạn / đổi máy:** nếu license có hạn dùng, khi hết hạn app sẽ yêu cầu **license mới**
-> (gửi lại mã máy cho nhà cung cấp để gia hạn). License offline **chỉ chạy đúng máy đã cấp** —
-> chép app sang máy khác phải xin license mới.
 
 ## 4. Tổng quan màn hình
 Thanh tiêu đề có 3 thẻ chính:

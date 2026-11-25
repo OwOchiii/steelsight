@@ -6,6 +6,9 @@ Nguồn sự thật là CSDL Supabase của ERP. Bản cục bộ giữ:
   gate_events  : nhật ký qua cổng (vào / ra) cho tab Chấm công.
   active_links : liên kết áo <-> công nhân ĐANG hoạt động (sống qua lần khởi động lại).
   outbox       : sự kiện chờ đẩy lên ERP, theo thứ tự, mỗi sự kiện một event_id UUID.
+  face_cache   : bản sao embedding khuôn mặt READY của ERP lần đồng bộ thành công gần nhất -> mở app
+                 khi mất mạng vẫn nhận diện được. Chỉ vector (không lưu ảnh); ghi đè trọn mỗi lần
+                 đồng bộ, nên công nhân bị xoá trên ERP cũng biến khỏi bản sao ở lần kế tiếp.
 
 App KHÔNG BAO GIỜ tạo/sửa bảng của ERP — chỉ bảng cục bộ ở đây.
 """
@@ -13,8 +16,8 @@ import threading
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import (Column, DateTime, Float, Integer, MetaData, String, Table, Text, Unicode,
-                        create_engine, event, inspect, text)
+from sqlalchemy import (Column, DateTime, Float, Integer, LargeBinary, MetaData, String, Table, Text,
+                        Unicode, create_engine, event, inspect, text)
 from sqlalchemy.engine import Engine
 from sqlalchemy.types import TypeDecorator
 
@@ -90,7 +93,7 @@ outbox = Table(
     "outbox", metadata,
     Column("seq", Integer, primary_key=True, autoincrement=True),
     Column("event_id", String(36), nullable=False, unique=True),
-    Column("lane", String(16), nullable=False, index=True),   # db | api
+    Column("lane", String(16), nullable=False, index=True),   # db (api / tg: bản cũ, xoá khi khởi động)
     Column("kind", String(32), nullable=False),
     Column("payload", Text, nullable=False),        # JSON
     Column("created_at", IsoDateTime, nullable=False),
@@ -99,6 +102,17 @@ outbox = Table(
     Column("next_try", Float, nullable=False, default=0.0),
     Column("last_error", Unicode(1000)),
     Column("done_at", IsoDateTime),
+)
+
+face_cache = Table(
+    "face_cache", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("user_id", Integer, nullable=False, index=True),   # nhiều dòng / người (góc FRONT/LEFT/RIGHT)
+    Column("employee_code", Unicode(80)),
+    Column("full_name", Unicode(200)),
+    Column("model_name", String(40), nullable=False),         # vector khác model không so được
+    Column("vector", LargeBinary, nullable=False),            # 512 float32 = 2 KB
+    Column("cached_at", Float, nullable=False),               # time.time() lần đồng bộ
 )
 
 _engine: Optional[Engine] = None

@@ -4,6 +4,7 @@ from typing import Dict, List, Optional, Set, Tuple
 import cv2
 import numpy as np
 
+from steelsight.core import config
 from steelsight.core.domain import Detection, ViolationType
 from steelsight.people.faceid import ascii_fold
 
@@ -84,6 +85,13 @@ def draw_frame(
         if fb:
             fx1, fy1, fx2, fy2 = sc(fb)
             cv2.rectangle(out, (fx1, fy1), (fx2, fy2), _CYAN, 1)
+            dbg = ident.get("debug")
+            if dbg and config.FACE_DEBUG_OVERLAY:
+                # Chẩn đoán: "An02 0.41 yaw 12" (giống nhất, điểm, góc) hoặc "yaw 58 skip".
+                _label(out, ascii_fold(dbg), fx1, fy2 + 18, _CYAN, scale=0.45, thick=1)
+        if config.VEST_OCR_DEBUG and vi.get("ocr_debug"):
+            # Chẩn đoán OCR: mọi số đọc được + độ tin cậy, vd "OCR 4:0.62 3:0.41" (- = không thấy gì).
+            _label(out, f"OCR {vi['ocr_debug']}"[:48], x1, y2 - 4, _ORANGE, scale=0.45, thick=1)
         if bad:
             parts = []
             if ViolationType.MISSING_HELMET in vtypes:

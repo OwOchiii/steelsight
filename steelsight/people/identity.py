@@ -1,10 +1,12 @@
 """
 Danh tính lấy từ ERP:
 
-  ErpGallery : embedding khuôn mặt (face_embedding READY, 1 vector / công nhân) trong RAM —
-               so khớp = 1 phép nhân ma trận. Mã định danh = str(app_user.id); tên hiển thị =
+  ErpGallery : embedding khuôn mặt (face_embedding READY) trong RAM — mỗi công nhân có thể có
+               NHIỀU vector (ERP V14: góc FRONT / LEFT / RIGHT); so khớp = 1 phép nhân ma trận,
+               lấy vector giống nhất nên mặt quay nghiêng khớp với ảnh góc nghiêng. Mã định danh = str(app_user.id); tên hiển thị =
                full_name (GRANT ERP V13), thiếu thì employee_code. Mã nhân viên giữ riêng
                (code_of) cho các bản ghi gửi ERP.
+  GalleryCache: bản sao gallery trên đĩa (bảng face_cache) -> mở app khi mất mạng vẫn có gallery.
   LinkBook   : liên kết áo <-> công nhân ĐANG hoạt động (bảng cục bộ active_links). Cổng ghi khi
                vào / xoá khi ra; đồng bộ lại từ ppe_linking của ERP khi outbox đã trống.
 """
@@ -28,8 +30,9 @@ class ErpGallery:
         self._names: Dict[str, str] = {}         # tên hiển thị (họ tên, hoặc mã nếu thiếu)
         self._codes: Dict[str, str] = {}         # employee_code
         self.loaded_at: Optional[float] = None
+        self.source = "none"                     # none | erp | cache (offline)
 
-    def set_rows(self, rows):
+    def set_rows(self, rows, source: str = "erp", loaded_at: Optional[float] = None):
         """rows: [(user_id, employee_code, full_name|None, vector[512])]
         (dạng cũ 3 phần tử (user_id, employee_code, vector) vẫn nhận)."""
         vecs, ids, names, codes = [], [], {}, {}
@@ -54,7 +57,8 @@ class ErpGallery:
         self._vecs = np.stack(vecs).astype(np.float32) if vecs else np.zeros((0, EMB_DIM), np.float32)
         self._ids, self._names, self._codes = ids, names, codes
         import time
-        self.loaded_at = time.time()
+        self.loaded_at = loaded_at if loaded_at is not None else time.time()
+        self.source = source
 
     def match(self, embedding) -> Optional[Tuple[str, str, float]]:
         vecs, ids, names = self._vecs, self._ids, self._names
@@ -78,12 +82,53 @@ class ErpGallery:
 
     @property
     def worker_count(self) -> int:
-        return len(self._ids)
+        """Số công nhân (không phải số vector — một người có thể có nhiều góc)."""
+        return len(self._names)
 
     def list_workers(self) -> List[dict]:
         return sorted(({"worker_id": w, "user_id": int(w), "name": self._names.get(w, w),
                         "employee_code": self._codes.get(w, w)}
-                       for w in self._ids), key=lambda r: r["name"].lower())
+                       for w in self._names), key=lambda r: r["name"].lower())
+
+
+class GalleryCache:
+    """
+    Bản sao embedding READY lần đồng bộ ERP thành công gần nhất, để mở app khi mất mạng.
+
+    save() ghi đè TRỌN trong một giao dịch (ERP trả 0 dòng -> bản sao rỗng), nên công nhân bị
+    xoá / rút đồng ý trên ERP cũng bị xoá ở đây ở lần đồng bộ kế tiếp (ADR-007). Đồng bộ lỗi thì
+    không gọi save() -> bản sao cũ giữ nguyên. Chỉ lưu vector, không lưu ảnh.
+    """
+
+    def __init__(self, engine=None):
+        self._engine = engine or db.get_engine()
+        self._t = db.face_cache
+
+    def save(self, rows, model_name: str, at: Optional[float] = None):
+        import time
+        at = time.time() if at is None else at
+        values = []
+        for row in rows:
+            uid, code, full, vec = row if len(row) == 4 else (row[0], row[1], None, row[2])
+            v = np.asarray(vec, dtype=np.float32).reshape(-1)
+            if v.shape[0] != EMB_DIM:
+                continue
+            values.append({"user_id": int(uid), "employee_code": code, "full_name": full,
+                           "model_name": model_name, "vector": v.tobytes(), "cached_at": at})
+        with self._engine.begin() as c:
+            c.execute(delete(self._t))
+            if values:
+                c.execute(insert(self._t), values)
+
+    def load(self, model_name: str) -> Tuple[list, Optional[float]]:
+        """-> (rows dạng ErpGallery.set_rows, thời điểm đồng bộ) của đúng model đang dùng."""
+        t = self._t
+        with self._engine.connect() as c:
+            found = c.execute(select(t.c.user_id, t.c.employee_code, t.c.full_name, t.c.vector,
+                                     t.c.cached_at).where(t.c.model_name == model_name)).all()
+        rows = [(uid, code, full, np.frombuffer(blob, dtype=np.float32).copy())
+                for uid, code, full, blob, _ in found]
+        return rows, (max(r[4] for r in found) if found else None)
 
 
 class LinkBook:

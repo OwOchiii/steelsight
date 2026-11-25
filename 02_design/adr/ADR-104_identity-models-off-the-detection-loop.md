@@ -1,6 +1,6 @@
 # ADR-104 — Face and OCR models run off the detection loop
 
-**Status:** `Accepted`
+**Status:** `Accepted — amended by ADR-123 (only the face model remains)`
 **Date:** 2026-11-09
 **Deciders:** Nguyen Vu An — Developer; Claude Code (Opus 5.5) — AI pair programmer
 **Context tags:** #performance #biometrics

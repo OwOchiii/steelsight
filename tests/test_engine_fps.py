@@ -59,17 +59,6 @@ def test_stream_encoder_keeps_only_latest_job():
         enc.stop()
 
 
-class RecordingVest:
-    enabled = True
-
-    def __init__(self):
-        self.calls = []
-
-    def update(self, cam, location, frame, tracked, detections, identities, now):
-        self.calls.append((frame.shape, tracked, [d.bbox for d in detections]))
-        return {}
-
-
 class RecordingFace:
     def __init__(self):
         self.calls = []
@@ -89,16 +78,14 @@ class NullStorage:
         pass
 
 
-def test_face_and_vest_get_full_res_frame_and_scaled_boxes(monkeypatch):
-    vest, face = RecordingVest(), RecordingFace()
+def test_face_gets_full_res_frame_and_scaled_boxes(monkeypatch):
+    face = RecordingFace()
     eng = engine_mod.Engine([{"name": "Gate", "source": "x.mp4"}], FakeDetector(), NullStorage(),
-                            engine_mod.EventBus(), face=face, vest=vest)
+                            engine_mod.EventBus(), face=face)
     # Minimal per-camera state without starting capture threads.
     from steelsight.safety.monitor import SafetyMonitor
-    from steelsight.safety.rules import CameraViolationState
     from steelsight.vision.tracker import SimpleTracker
     eng._trackers[0] = SimpleTracker()
-    eng._states[0] = CameraViolationState("Gate")
     eng._safety[0] = SafetyMonitor("Gate", 0, eng._cooldowns, None)
     eng._fps_t0[0], eng._fps_n[0], eng._fps[0] = time.perf_counter(), 0, 0.0
     eng._stats[0] = {"online": True, "fps": 0.0, "persons": 0, "violations": 0}
@@ -123,9 +110,6 @@ def test_face_and_vest_get_full_res_frame_and_scaled_boxes(monkeypatch):
 
     fshape, ftracked = face.calls[0]
     assert fshape == full.shape and ftracked[0][0] == (200, 200, 600, 1200)
-    vshape, vtracked, vdets = vest.calls[0]
-    assert vshape == full.shape and vtracked[0][0] == (200, 200, 600, 1200)
-    assert (300, 500, 500, 800) in vdets
     # Everything downstream stays in small-frame coordinates.
     gshape, gtracked, gident = gate_calls[0]
     assert gshape == small.shape and gtracked[0][0] == (100, 100, 300, 600)

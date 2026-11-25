@@ -1,6 +1,6 @@
 # ADR-106 — Identify by face at the gate and by vest number in the zones
 
-**Status:** `Accepted`
+**Status:** `Superseded by ADR-123`
 **Date:** 2026-11-06
 **Deciders:** Nguyen Vu An — Developer; Claude Code (Opus 5.5) — AI pair programmer
 **Context tags:** #identity #biometrics

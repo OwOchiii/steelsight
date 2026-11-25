@@ -38,8 +38,8 @@ datas, binaries, hiddenimports = [], [], []
 _PKGS = [
     "torch", "torchvision", "ultralytics", "cv2", "onnxruntime",
     "tensorrt", "tensorrt_cu13", "tensorrt_cu13_bindings", "tensorrt_cu13_libs",
-    "webview", "edge_tts", "lap", "openpyxl", "cryptography", "insightface",
-    "easyocr", "skimage", "shapely", "pyclipper", "bidi", "sqlalchemy", "pyttsx3",
+    "webview", "edge_tts", "lap", "openpyxl", "insightface",
+    "skimage", "sqlalchemy", "pyttsx3",   # skimage: InsightFace face alignment
     "psycopg", "psycopg_binary",
 ]
 for pkg in _PKGS:

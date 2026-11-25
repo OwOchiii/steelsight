@@ -31,6 +31,8 @@
 | Ngày | Người thực hiện | Nội dung thay đổi |
 |------|-----------------|-------------------|
 | `2026-11-09` | `Claude Code (Opus 5.5)` | Khởi tạo tài liệu — TDD spec cho Identity & Gate |
+| `2026-11-17` | `Claude Code (Opus 5.5)` | Added IDG-TC-018 to IDG-TC-039 for ADR-116, 117, 118 and 120, the scanner re-scan window and the gate screen vest column |
+| `2026-11-17` | `Claude Code (Opus 5.5)` | Added IDG-TC-040 to IDG-TC-050 for ADR-122 (vest markers) and BR-IDG-016 (reads in a row). IDG-TC-033 now points at `test_number_needs_n_confident_reads_in_a_row` (was `test_two_early_misreads_cannot_beat_the_number_read_as_often`, majority rule removed); IDG-TC-036 at `test_vest_the_erp_does_not_have_is_linked_here_and_cleared_in_the_erp` (was `…_is_refused_before_queueing`, refusal removed) |
 
 ---
 
@@ -264,6 +266,39 @@ def test_example(engine, cfg):        # fresh database and restored config per t
 | IDG-TC-015 | *(new)* covers `FaceService.embed_photo` | `embed_photo` refuses a face matching a different worker — `FR-5.2` | CRITICAL | 🔴 |
 | IDG-TC-016 | *(new)* covers `AppState._make_gate` | A gate camera with no valid line creates no `GateMonitor` and warns — `ADR-105` | HIGH | 🔴 |
 | IDG-TC-017 | *(new)* covers `VestService.update` | Two matching vest reads out of six confirm the number — `BR-IDG-001` | MEDIUM | 🔴 |
+| IDG-TC-018 | `tests/test_faceid_debug.py` — `test_low_score_shows_closest_worker_and_score` | A low score shows the closest worker and is not yet Unknown — `BR-IDG-009` | MEDIUM | 🟢V |
+| IDG-TC-019 | `tests/test_faceid_debug.py` — `test_turned_face_is_still_matched_and_can_confirm` | A turned face is matched — `BR-IDG-009` | HIGH | 🟢V |
+| IDG-TC-020 | `tests/test_faceid_debug.py` — `test_turned_face_that_fails_does_not_count_as_unknown` | A turned miss is not a stranger — `BR-IDG-009` | HIGH | 🟢V |
+| IDG-TC-021 | `tests/test_faceid_debug.py` — `test_frontal_face_that_fails_does_count_as_unknown` | A straight-on miss counts — `BR-IDG-009` | HIGH | 🟢V |
+| IDG-TC-022 | `tests/test_gallery_names.py` — `test_several_angles_of_one_worker_match_by_the_closest_one` | Best match over all angles; workers counted once — `BR-IDG-010` | HIGH | 🟢V |
+| IDG-TC-023 | `tests/test_gallery_cache.py` — `test_offline_start_matches_like_online` | Offline start matches like online — `BR-SYN-012` | HIGH | 🟢V |
+| IDG-TC-024 | `tests/test_gallery_cache.py` — `test_each_sync_replaces_the_copy_so_erased_workers_disappear` | Erased workers leave the copy — `BR-SYN-012` | CRITICAL | 🟢V |
+| IDG-TC-025 | `tests/test_gallery_cache.py` — `test_vectors_from_another_model_are_not_loaded` | Other-model vectors ignored — `ADR-117` | HIGH | 🟢V |
+| IDG-TC-026 | `tests/test_vest_ocr.py` — `test_no_vest_box_still_queues_upper_body_when_loose` | No vest box still reads, to the bottom of the person — `BR-IDG-011` | HIGH | 🟢V |
+| IDG-TC-027 | `tests/test_vest_ocr.py` — `test_strict_mode_needs_a_vest_box` | Strict mode needs a vest box — `ADR-118` | MEDIUM | 🟢V |
+| IDG-TC-028 | `tests/test_vest_ocr.py` — `test_vest_box_crop_is_still_preferred` | Vest box crop preferred — `ADR-118` | MEDIUM | 🟢V |
+| IDG-TC-029 | `tests/test_vest_ocr.py` — `test_known_face_is_cut_off_so_it_cannot_be_read_as_zero` | Crop starts below the chin — `BR-IDG-011` | HIGH | 🟢V |
+| IDG-TC-030 | `tests/test_vest_ocr.py` — `test_zero_reads_are_ignored_and_the_real_number_wins` | Zero-only reads ignored — `BR-IDG-011` | HIGH | 🟢V |
+| IDG-TC-031 | `tests/test_vest_ocr.py` — `test_debug_mode_shows_every_candidate_and_keeps_only_recent_crops` | OCR diagnostics — `ADR-118` | LOW | 🟢V |
+| IDG-TC-032 | `tests/test_vest_ocr.py` — `test_camera_clock_band_is_greyed_out_before_ocr` | Camera text bands blanked — `BR-IDG-011` | HIGH | 🟢V |
+| IDG-TC-033 | `tests/test_vest_ocr.py` — `test_number_needs_n_confident_reads_in_a_row` | 3 confident reads in a row confirm — `BR-IDG-016` | HIGH | 🟢V |
+| IDG-TC-034 | `tests/test_scanner.py` — `test_default_rescan_window_is_15_seconds` | 15 s re-scan window — `BR-IDG-012` | MEDIUM | 🟢V |
+| IDG-TC-035 | `tests/test_vest_fix.py` — `test_wrong_ocr_number_is_replaced_locally_and_sent_to_erp` | Correction relinks and queues `vest_fix` — `BR-IDG-013` | CRITICAL | 🟢V |
+| IDG-TC-036 | `tests/test_vest_fix.py` — `test_vest_the_erp_does_not_have_is_linked_here_and_cleared_in_the_erp` | Unknown vest linked locally, cleared in the ERP, with a warning — `BR-IDG-013` | HIGH | 🟢V |
+| IDG-TC-037 | `tests/test_vest_fix.py` — `test_empty_number_removes_the_vest` | Empty number unlinks — `BR-IDG-013` | MEDIUM | 🟢V |
+| IDG-TC-038 | `tests/test_vest_fix.py` — `test_offline_still_queues_with_the_typed_number` | Offline correction still queued — `ADR-120` | MEDIUM | 🟢V |
+| IDG-TC-039 | `tests/test_gate_board.py` — `test_rows_numbered_with_names` | Vest column shows the printed number — `BR-IDG-014` | MEDIUM | 🟢V |
+| IDG-TC-040 | `tests/test_vest_ocr.py` — `test_fluctuating_reads_never_confirm` | Fluctuating reads never confirm — `BR-IDG-016` | HIGH | 🟢V |
+| IDG-TC-041 | `tests/test_vest_ocr.py` — `test_low_confidence_reads_never_confirm` | Reads below 0.90 never confirm — `BR-IDG-016` | HIGH | 🟢V |
+| IDG-TC-042 | `tests/test_vest_ocr.py` — `test_confirmed_number_changes_only_after_a_full_run_of_another` | Confirmed number changes only after a full run — `BR-IDG-016` | MEDIUM | 🟢V |
+| IDG-TC-043 | `tests/test_vest_marker.py` — `test_reads_straight_turned_and_blurred` | Marker read straight, turned ~50° and blurred — `BR-IDG-015` | CRITICAL | 🟢V |
+| IDG-TC-044 | `tests/test_vest_marker.py` — `test_no_marker_reads_nothing_and_never_guesses` | No marker, no number — `ADR-122` | HIGH | 🟢V |
+| IDG-TC-045 | `tests/test_vest_marker.py` — `test_id_zero_and_ids_above_the_max_are_ignored` | ID 0 and IDs above the max ignored — `BR-IDG-015` | HIGH | 🟢V |
+| IDG-TC-046 | `tests/test_vest_marker.py` — `test_marker_crop_is_the_whole_person_with_a_margin` | Crop is the person box +10% — `BR-IDG-015` | MEDIUM | 🟢V |
+| IDG-TC-047 | `tests/test_vest_marker.py` — `test_marker_mode_confirms_after_two_sightings_without_a_vest_box` | 2 sightings confirm, no vest box needed — `BR-IDG-016` | HIGH | 🟢V |
+| IDG-TC-048 | `tests/test_vest_marker.py` — `test_setting_switches_the_reader_at_runtime` | Setting switches reader at runtime — `ADR-122` | MEDIUM | 🟢V |
+| IDG-TC-049 | `tests/test_vest_marker.py` — `test_printed_page_reads_back_as_its_vest_number` | Generated page reads back as its number — `ADR-122` | HIGH | 🟢V |
+| IDG-TC-050 | `tests/test_vest_marker.py` — `test_twenty_cm_does_not_fit_a4_but_fits_a3` | Generator refuses a marker without enough margin — `ADR-122` | LOW | 🟢V |
 
 ---
 

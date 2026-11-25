@@ -38,7 +38,7 @@ The target architecture for both is in `../steelsight_architecture_v2.drawio`.
 
 ## Other documents in the repository
 
-These are in Vietnamese at the repository root, and weren't part of this rewrite: `README.md`, `HUONG_DAN_CAI_DAT.md` (installation, replaced by `SETUP.md`), `HUONG_DAN_SU_DUNG.md` (user guide) and `DEMO_README.md`. `DEMO_README.md` explains that this repository is a demo copy of the customer build, with sign-in and licensing deliberately switched off. The other three still describe mandatory sign-in and licence activation.
+These are in Vietnamese at the repository root, and weren't part of this rewrite: `README.md`, `HUONG_DAN_CAI_DAT.md` (installation, replaced by `SETUP.md`), `HUONG_DAN_SU_DUNG.md` (user guide) and `DEMO_README.md`. `DEMO_README.md` explains that this repository is a demo copy of the customer build, with sign-in deliberately switched off. The other three describe the sign-in flow, where the first run creates an admin account.
 
 ## Keeping these documents current
 

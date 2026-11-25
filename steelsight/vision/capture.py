@@ -157,7 +157,8 @@ class CaptureWorker:
             self._cap = None
         if not self.is_live:
             return False
-        for _ in range(20):
+        # BR-75: thử kết nối lại mỗi CAMERA_RECONNECT_SECONDS (5 giây).
+        for _ in range(max(1, int(float(settings.CAMERA_RECONNECT_SECONDS) * 10))):
             if self._stop.is_set():
                 return False
             time.sleep(0.1)

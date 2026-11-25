@@ -10,7 +10,7 @@ from typing import List, Optional, Tuple
 
 import cv2
 import numpy as np
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import delete, func, insert, select, update
 
 from steelsight.core import config as settings
 from steelsight.core import db
@@ -153,6 +153,19 @@ class Storage:
                 face_score=ev.get("face_score"), snapshot_path=ev.get("snapshot_path"),
                 note=ev.get("note")))
 
+    def set_last_entry_vest(self, user_id: int, vest_code: Optional[str]) -> bool:
+        """Sửa tay số áo: ghi vào lượt VÀO gần nhất hôm nay của người này (tab Chấm công hiện số đúng)."""
+        g = db.gate_events
+        start, end = _day_range(datetime.now().strftime("%Y-%m-%d"))
+        with self._engine.begin() as c:
+            eid = c.execute(select(g.c.event_id).where(
+                g.c.user_id == int(user_id), g.c.direction == "in", g.c.ts >= start, g.c.ts < end)
+                .order_by(g.c.ts.desc()).limit(1)).scalar()
+            if eid is None:
+                return False
+            c.execute(update(g).where(g.c.event_id == eid).values(vest_code=vest_code))
+        return True
+
     def last_gate_event(self, user_id: int, day: Optional[str] = None) -> Optional[dict]:
         """Lượt qua cổng / quét mặt CUỐI CÙNG trong ngày (mặc định hôm nay) của 1 người."""
         g = db.gate_events
@@ -162,6 +175,18 @@ class Storage:
                           .where(g.c.user_id == int(user_id), g.c.ts >= start, g.c.ts < end)
                           .order_by(g.c.ts.desc()).limit(1)).first()
         return {"direction": r[0], "ts": r[1]} if r else None
+
+    def on_site_now(self) -> int:
+        """Số người có lượt CUỐI hôm nay là "vào" (đang trong công trường theo nhật ký cổng)."""
+        g = db.gate_events
+        start, end = _day_range(datetime.now().strftime("%Y-%m-%d"))
+        with self._engine.connect() as c:
+            rows = c.execute(select(g.c.user_id, g.c.direction)
+                             .where(g.c.ts >= start, g.c.ts < end).order_by(g.c.ts)).all()
+        last = {}
+        for uid, direction in rows:
+            last[uid] = direction
+        return sum(1 for d in last.values() if d == "in")
 
     def gate_for_day(self, day: str) -> List[dict]:
         g = db.gate_events

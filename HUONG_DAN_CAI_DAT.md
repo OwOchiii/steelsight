@@ -20,21 +20,18 @@
 ## Chạy (app desktop — KHÔNG qua trình duyệt)
 - Double-click **`run.bat`** (hoặc shortcut Desktop) → mở **cửa sổ ứng dụng native**
   (dùng WebView2 của Windows, không phải trình duyệt, không thanh địa chỉ).
-- **Lần đầu chạy: KÍCH HOẠT** bằng tài khoản nhà cung cấp cấp (xem mục dưới). Các lần
-  sau đăng nhập bằng chính tài khoản đó mới vào được app.
+- **Lần đầu chạy: tạo tài khoản quản trị** (xem mục dưới). Các lần sau đăng nhập bằng
+  chính tài khoản đó mới vào được app.
 - Bấm nút **🔊** trên thanh tiêu đề một lần để bật âm thanh cảnh báo AI.
 
-## Kích hoạt phần mềm (lần đầu)
-Lần đầu mở app sẽ hiện màn hình **Kích hoạt**. Nhập đúng **3 thông tin** nhà cung cấp gửi:
-**Tên đăng nhập, Mật khẩu, License key** → *Kích hoạt & đăng nhập*. **KHÔNG cần nhập/cấu hình
-gì khác** — địa chỉ máy chủ đã nằm sẵn trong license key. Sau đó đăng nhập bằng chính tài
-khoản/mật khẩu đó. **Không tự tạo tài khoản admin** — phải dùng tài khoản nhà cung cấp cấp.
+## Tạo tài khoản quản trị (lần đầu)
+Lần đầu mở app (máy chưa có tài khoản nào) sẽ hiện form **Tạo tài khoản quản trị**. Nhập
+**Tên đăng nhập** và **Mật khẩu** (tối thiểu 8 ký tự), nhập lại mật khẩu → *Tạo tài khoản &
+đăng nhập*. Sau đó đăng nhập bằng chính tài khoản/mật khẩu đó.
 
 ## Phạm vi app khách
 App này **chỉ để GIÁM SÁT** (xem camera, vi phạm, lịch sử, cài đặt nhận diện cơ bản,
-thêm camera IP). **Không có** chức năng quản trị tài khoản hay thêm máy con — những việc
-đó do **nhà cung cấp** quản lý trên app Vendor. Tài khoản đăng nhập do nhà cung cấp cấp;
-muốn đổi/khoá tài khoản, liên hệ nhà cung cấp.
+thêm camera IP). **Không có** chức năng quản trị tài khoản hay thêm máy con.
 
 ## Đóng gói thành 1 file .exe để phát hành (tuỳ chọn)
 Sau khi `setup.bat` xong, chạy **`build_exe.ps1`** (chuột phải → Run with PowerShell,

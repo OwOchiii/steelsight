@@ -27,3 +27,16 @@ def test_legacy_three_tuple_rows_still_accepted():
     g = ErpGallery()
     g.set_rows([(9, "W009", _vec(4))])
     assert g.name_of("9") == "W009" and g.code_of("9") == "W009"
+
+
+def test_several_angles_of_one_worker_match_by_the_closest_one():
+    # ERP V14: một công nhân có thể có ảnh FRONT + LEFT + RIGHT -> nhiều dòng READY cùng user_id.
+    front, left, other = _vec(10), _vec(11), _vec(12)
+    g = ErpGallery()
+    g.set_rows([(5, "An02", "Nguyễn Vũ An", front), (5, "An02", "Nguyễn Vũ An", left),
+                (6, "Binh01", "Trần Bình", other)])
+    assert g.worker_count == 2
+    assert sorted(r["user_id"] for r in g.list_workers()) == [5, 6]
+    # Mặt quay nghiêng (gần vector LEFT) vẫn ra đúng người, điểm theo góc giống nhất.
+    wid, _, score = g.match(left)
+    assert wid == "5" and score > 0.99

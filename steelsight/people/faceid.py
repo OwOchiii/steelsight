@@ -3,9 +3,12 @@ Face ID — nhận diện khuôn mặt công nhân bằng InsightFace (SCRFD + A
 
 Luồng xử lý (không chặn engine YOLO):
   Engine (mỗi frame, camera gate) ── FaceService.update() ──> với mỗi người đang track: cắt
-      VÙNG ĐẦU, đẩy vào hàng đợi (tối đa 1 job chờ / track, thử lại theo FACE_RECHECK_SECONDS).
-  Face worker thread ── SCRFD tìm mặt lớn nhất -> ArcFace embedding 512-d -> so cosine với
-      gallery của ERP (identity.ErpGallery, face_embedding READY) -> bỏ phiếu theo track.
+      VÙNG ĐẦU, đẩy vào hàng đợi (tối đa 1 job chờ / track, thử lại theo FACE_RECHECK_SECONDS;
+      track đã nhận ra thì thưa hơn: FACE_CONFIRMED_RECHECK_SECONDS).
+  Face worker thread ── SCRFD tìm mặt lớn nhất -> ước lượng góc quay ngang (yaw) từ 5 điểm mốc ->
+      ArcFace embedding 512-d -> so cosine với gallery của ERP (identity.ErpGallery,
+      face_embedding READY, có thể nhiều góc / người) -> bỏ phiếu theo track. Mặt nào cũng được so
+      khớp; mặt quay quá FACE_MAX_YAW mà không khớp thì không tính vào "người lạ".
   Track có >= FACE_CONFIRM_HITS phiếu cho cùng 1 người -> XÁC NHẬN danh tính.
   Check-in / check-out do steelsight/gate/monitor.py quyết định khi người đó QUA VẠCH cổng.
 
@@ -78,6 +81,28 @@ def head_crop(frame: np.ndarray, bbox: BBox) -> Tuple[Optional[np.ndarray], int,
     if cx2 - cx1 < 8 or cy2 - cy1 < 8:
         return None, 0, 0
     return frame[cy1:cy2, cx1:cx2].copy(), cx1, cy1
+
+
+def estimate_yaw(kps, bbox) -> float:
+    """
+    Ước lượng |yaw| (độ) từ 5 điểm mốc SCRFD [mắt trái, mắt phải, mũi, mép trái, mép phải].
+    Mặt nhìn thẳng: mũi nằm giữa hai mắt. Quay ngang góc θ: hai mắt co lại theo cosθ còn đầu mũi
+    (nhô ra trước mặt phẳng mắt ~0.8 nửa khoảng cách mắt) lệch theo sinθ
+    -> tanθ ≈ 2.5 · |r - 0.5|, với r = vị trí mũi chiếu lên đoạn mắt trái->phải (0..1).
+    Chỉ là xấp xỉ (sai ~±10°) nhưng đủ để loại mặt nghiêng hẳn.
+    """
+    k = np.asarray(kps, dtype=np.float32).reshape(-1, 2)
+    if k.shape[0] < 3:
+        return 0.0
+    le, re, nose = k[0], k[1], k[2]
+    eye = re - le
+    d2 = float(eye @ eye)
+    face_w = float(bbox[2] - bbox[0])
+    # Hai mắt gần như trùng nhau so với bề ngang mặt -> nhìn nghiêng hẳn.
+    if d2 <= 1e-6 or (face_w > 0 and np.sqrt(d2) < 0.15 * face_w):
+        return 90.0
+    r = float((nose - le) @ eye) / d2
+    return float(np.degrees(np.arctan(abs(r - 0.5) * 2.5)))
 
 
 # ---------------------------------------------------------------------------
@@ -173,10 +198,13 @@ class FaceRecognizer:
         return {"CUDAExecutionProvider": "GPU (CUDA)", "DmlExecutionProvider": "GPU (DirectML)",
                 "CPUExecutionProvider": "CPU"}.get(p, p)
 
-    def largest_face(self, img: np.ndarray, det_size: int, min_px: int):
+    def largest_face(self, img: np.ndarray, det_size: int, min_px: int,
+                     max_yaw: Optional[float] = None):
         """
         Tìm mặt LỚN NHẤT trong ảnh (>= min_px) và tính embedding cho riêng mặt đó.
-        Trả insightface Face (bbox, kps, det_score, normed_embedding) hoặc None.
+        Trả insightface Face (bbox, kps, det_score, yaw, normed_embedding) hoặc None.
+        max_yaw: mặt quay ngang hơn ngần này độ vẫn được trả về (để vẽ khung) nhưng KHÔNG tính
+        embedding (normed_embedding = None) — tiết kiệm GPU và tránh so khớp mặt nghiêng.
         """
         if not self.ready or img is None or img.size == 0:
             return None
@@ -192,19 +220,22 @@ class FaceRecognizer:
             if float(sizes[k]) < float(min_px):
                 return None
             face = Face(bbox=bboxes[k, :4], kps=kpss[k], det_score=float(bboxes[k, 4]))
+            face.yaw = estimate_yaw(kpss[k], bboxes[k, :4])
+            if max_yaw is not None and face.yaw > float(max_yaw):
+                return face
             self._rec.get(img, face)
             return face
 
 
 # ---------------------------------------------------------------------------
 def _new_track_state() -> dict:
-    return {"last_try": 0.0, "pending": False, "last_seen": 0.0, "votes": Counter(),
+    return {"last_try": 0.0, "pending": False, "last_seen": 0.0, "votes": Counter(), "last_vote": None,
             "worker_id": None, "name": None, "score": 0.0, "unknown": False,
-            "face_bbox": None, "face_ts": 0.0}
+            "misses": 0, "face_bbox": None, "face_ts": 0.0, "yaw": None, "debug": ""}
 
 
 class FaceService:
-    """Danh tính theo track. Một instance dùng chung cho mọi camera cổng."""
+    """Danh tính theo track. Một instance dùng chung cho mọi camera (cổng: chấm công; PPE: gợi ý)."""
 
     def __init__(self, store, bus):
         self.store = store
@@ -245,7 +276,9 @@ class FaceService:
     def status(self) -> dict:
         return {"enabled": self.enabled, "status": self.recognizer.status,
                 "error": self.recognizer.error, "device": self.recognizer.device_label,
-                "model": config.FACE_MODEL_PACK, "workers": self.store.worker_count}
+                "model": config.FACE_MODEL_PACK, "workers": self.store.worker_count,
+                "gallery": getattr(self.store, "source", ""),          # erp | cache (offline)
+                "gallery_at": getattr(self.store, "loaded_at", None)}
 
     # ------------------------------------------------------------------ gọi từ engine
     def update(self, cam: int, frame: np.ndarray, tracked: List[Tuple[BBox, int]],
@@ -261,6 +294,7 @@ class FaceService:
             return {}
 
         interval = max(0.1, float(config.FACE_RECHECK_SECONDS))
+        confirmed_interval = max(interval, float(config.FACE_CONFIRMED_RECHECK_SECONDS))
         out: Dict[int, dict] = {}
         with self._lock:
             for bbox, pid in tracked:
@@ -270,7 +304,7 @@ class FaceService:
                     st = self._tracks[key] = _new_track_state()
                 st["last_seen"] = now
                 # Đã xác nhận -> chỉ kiểm tra lại thưa hơn (phòng tracker đổi người cùng ID).
-                wait = interval * (5.0 if st["worker_id"] else 1.0)
+                wait = confirmed_interval if st["worker_id"] else interval
                 if not st["pending"] and now - st["last_try"] >= wait:
                     crop, ox, oy = head_crop(frame, bbox)
                     if crop is not None:
@@ -283,7 +317,7 @@ class FaceService:
                 fresh_face = st["face_bbox"] if now - st["face_ts"] < 1.0 else None
                 out[pid] = {"worker_id": st["worker_id"], "name": st["name"],
                             "score": st["score"], "unknown": st["unknown"],
-                            "face_bbox": fresh_face}
+                            "face_bbox": fresh_face, "debug": st["debug"] if fresh_face else ""}
             # Dọn track không còn thấy > 30s.
             for k in [k for k, s in self._tracks.items() if now - s["last_seen"] > 30.0]:
                 self._tracks.pop(k, None)
@@ -301,12 +335,13 @@ class FaceService:
             try:
                 face = self.recognizer.largest_face(crop, int(config.FACE_DET_SIZE),
                                                     int(config.FACE_MIN_PX))
-                if face is not None:
+                if face is not None and face.normed_embedding is not None:
                     match = self.store.match(face.normed_embedding)
             except Exception as e:
                 print(f"[FaceID] nhận diện lỗi: {e}")
             thr = float(config.FACE_MATCH_THRESHOLD)
             need = max(1, int(config.FACE_CONFIRM_HITS))
+            unknown_need = max(1, int(config.FACE_UNKNOWN_HITS))
             with self._lock:
                 st = self._tracks.get(key)
                 if st is None:
@@ -317,7 +352,23 @@ class FaceService:
                 x1, y1, x2, y2 = face.bbox
                 st["face_bbox"] = (int(x1 + ox), int(y1 + oy), int(x2 + ox), int(y2 + oy))
                 st["face_ts"] = time.time()
+                st["yaw"] = face.yaw
+                yaw_txt = f"yaw {face.yaw:.0f}"
+                if face.normed_embedding is None:
+                    continue           # mặt quay ngang quá FACE_MAX_YAW -> không bỏ phiếu, không tính "lạ"
+                # Lần đọc này: người giống nhất + điểm (kể cả dưới ngưỡng) -> vẽ dưới khung mặt.
+                st["debug"] = (f"{self.store.code_of(match[0]) or match[0]} {match[2]:.2f} {yaw_txt}"
+                               if match else f"no gallery {yaw_txt}")
                 if match and match[2] >= thr:
+                    st["misses"] = 0
+                    # BR-28: hai lần khớp phải cách nhau ít nhất FACE_CONFIRM_GAP_SECONDS (1 giây).
+                    t_hit = time.monotonic()
+                    gap = float(config.FACE_CONFIRM_GAP_SECONDS)
+                    if st["last_vote"] is not None and t_hit - st["last_vote"] < gap:
+                        if match[0] == st["worker_id"]:
+                            st["score"] = match[2]
+                        continue
+                    st["last_vote"] = t_hit
                     st["votes"][match[0]] += 1
                     leader, hits = st["votes"].most_common(1)[0]
                     if hits >= need:
@@ -327,8 +378,12 @@ class FaceService:
                         st["unknown"] = False
                     if match[0] == st["worker_id"]:
                         st["score"] = match[2]
-                elif st["worker_id"] is None:
-                    st["unknown"] = True   # thấy mặt rõ nhưng không có trong CSDL
+                elif face.yaw <= float(config.FACE_MAX_YAW):
+                    # Chỉ mặt đủ thẳng mà không khớp mới tính vào "người lạ"; mặt nghiêng điểm thấp là bình thường.
+                    st["misses"] += 1
+                    # Chỉ gắn "người lạ" sau nhiều lần thấy mặt đủ thẳng mà vẫn không khớp ai.
+                    if st["worker_id"] is None and st["misses"] >= unknown_need:
+                        st["unknown"] = True
 
     # ------------------------------------------------------------------ đăng ký (từ ERP)
     def embed_photo(self, img, user_id=None) -> Tuple[Optional[list], Optional[str]]:

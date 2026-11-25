@@ -11,7 +11,6 @@ Một thread duy nhất:
   - stats           -> dict per-cam (fps, người, vi phạm, online).
   - EventBus        -> sự kiện vi phạm / export log, WebSocket poll theo seq.
 """
-import dataclasses
 import threading
 import time
 from collections import deque
@@ -25,7 +24,7 @@ from steelsight.safety.alarm import alert as sound_alert
 from steelsight.vision.capture import CaptureWorker
 from steelsight.vision.detector import Detector
 from steelsight.core.domain import Severity, Violation, ViolationType
-from steelsight.safety.rules import CameraViolationState, associate_ppe, associate_violations
+from steelsight.safety.rules import associate_ppe, associate_violations
 from steelsight.safety.monitor import CooldownBook, SafetyMonitor
 from steelsight.vision.tracker import SimpleTracker
 
@@ -109,23 +108,21 @@ def _scale_box(b, s: float):
 
 class Engine:
     def __init__(self, cameras: List[dict], detector: Detector, storage, bus: EventBus,
-                 face=None, vest=None, speaker=None, gate_factory=None, on_violation=None):
+                 face=None, speaker=None, gate_factory=None, on_violation=None):
         self.cameras = cameras
         self.detector = detector
         self.storage = storage
         self.bus = bus
         self.face = face          # FaceService (nhận diện khuôn mặt + chấm công) hoặc None
-        self.vest = vest          # VestService (OCR số áo + gắn số áo theo ngày) hoặc None
         self.speaker = speaker    # tts.Speaker (đọc cảnh báo tiếng Việt) hoặc None
         # gate_factory(i, cam) -> gate.GateMonitor | None (camera vai trò "gate" có vạch cổng)
         self.gate_factory = gate_factory
         self.on_violation = on_violation   # callback(Violation) -> đẩy vào outbox ERP
         self._gates: Dict[int, object] = {}
-        self._cooldowns = CooldownBook()   # cooldown 60s dùng chung mọi camera
+        self._cooldowns = CooldownBook()   # cooldown 60s theo người được track trên từng camera (BR-44)
 
         self._caps: Dict[int, CaptureWorker] = {}
         self._trackers: Dict[int, SimpleTracker] = {}
-        self._states: Dict[int, CameraViolationState] = {}
         self._safety: Dict[int, SafetyMonitor] = {}
         self._last_version: Dict[int, int] = {}
         self._last_encode: Dict[int, float] = {}
@@ -144,17 +141,12 @@ class Engine:
         self._stop.clear()
         if self.face:
             self.face.reset()     # tracker mới -> ID bắt đầu lại từ 1
-        if self.vest:
-            self.vest.reset()
         for i, cam in enumerate(self.cameras):
             cap = CaptureWorker(cam.get("source", 0), max_width=int(config.PROCESS_MAX_WIDTH))
             cap.start()
             self._caps[i] = cap
             self._encoders[i] = StreamEncoder(i, self.detector, self._store_jpeg)
             self._trackers[i] = SimpleTracker()
-            self._states[i] = CameraViolationState(cam.get("name", f"Camera {i + 1}"))
-            self._safety[i] = SafetyMonitor(cam.get("name", f"Camera {i + 1}"), i,
-                                            self._cooldowns, self.speaker)
             self._last_version[i] = -1
             self._last_encode[i] = 0.0
             self._fps_t0[i] = time.perf_counter()
@@ -169,6 +161,10 @@ class Engine:
                     g = None
                 if g is not None:
                     self._gates[i] = g
+            # Camera cổng: GateMonitor đọc MỘT câu mỗi lượt (tên + PPE còn thiếu), nên SafetyMonitor
+            # ở đây không đọc thêm. Vi phạm vẫn được ghi như mọi camera.
+            self._safety[i] = SafetyMonitor(cam.get("name", f"Camera {i + 1}"), i, self._cooldowns,
+                                            None if i in self._gates else self.speaker)
         self._thread = threading.Thread(target=self._loop, daemon=True, name="steelsight-engine")
         self._thread.start()
 
@@ -217,8 +213,6 @@ class Engine:
         self._last_version[cam_index] = -1
         if self.face:
             self.face.reset(cam_index)
-        if self.vest:
-            self.vest.reset(cam_index)
         if cam_index in self._safety:
             self._safety[cam_index].reset()
         if cam_index in self._gates:
@@ -280,29 +274,26 @@ class Engine:
 
     def _process(self, i: int, frame, detections, full=None, scale: float = 1.0):
         """frame = frame đã thu nhỏ (toạ độ detections theo frame này). full/scale = frame gốc
-        và tỉ lệ gốc/nhỏ — chỉ dùng để cắt mặt + số áo cho nét."""
+        và tỉ lệ gốc/nhỏ — chỉ dùng để cắt mặt cho nét."""
         if full is None:
             full, scale = frame, 1.0
         person_cls = self.detector.person_cls_id
         person_bboxes = [d.bbox for d in detections if d.cls_id == person_cls]
         tracked = self._trackers[i].update(person_bboxes)  # [(bbox, id)]
-        person_bbox_by_id = {pid: bbox for bbox, pid in tracked}
 
         person_violations = associate_violations(detections, tracked, self.detector.violation_type)
         ppe_by_pid = associate_ppe(detections, tracked)
         now = time.time()
 
-        # Nhận diện khuôn mặt — CHỈ camera cổng (worker thread riêng, không chặn vòng YOLO).
+        # Nhận diện khuôn mặt (worker thread riêng, không chặn vòng YOLO): camera cổng để chấm công,
+        # camera PPE để GỢI Ý người vi phạm cho HSE (BR-47) — không bao giờ là quyết định.
         gate = self._gates.get(i)
         identities = {}
-        need_full = (self.face is not None and gate is not None) or \
-            (self.vest is not None and self.vest.enabled)
-        if tracked and need_full and scale != 1.0:
-            tracked_full = [(_scale_box(b, scale), pid) for b, pid in tracked]
-            dets_full = [dataclasses.replace(d, bbox=_scale_box(d.bbox, scale)) for d in detections]
-        else:
-            tracked_full, dets_full = tracked, detections
-        if self.face is not None and tracked and gate is not None:
+        use_face = self.face is not None and tracked and (
+            gate is not None or bool(config.FACE_ON_PPE_CAMERAS))
+        if use_face:
+            tracked_full = ([(_scale_box(b, scale), pid) for b, pid in tracked]
+                            if scale != 1.0 else tracked)
             try:
                 identities = self.face.update(i, full, tracked_full, now)
                 if scale != 1.0:
@@ -314,42 +305,16 @@ class Engine:
                 print(f"[Engine] face update cam {i} lỗi: {e}")
                 identities = {}
 
-        # Số áo (EasyOCR, thread riêng) + gắn số áo <-> nhân viên khi mặt đã xác nhận.
-        vest_info = {}
-        use_safety = self.vest is not None and self.vest.enabled
-        if use_safety and tracked:
-            try:
-                vest_info = self.vest.update(i, self._states[i].location, full, tracked_full,
-                                             dets_full, identities, now)
-            except Exception as e:
-                print(f"[Engine] vest update cam {i} lỗi: {e}")
-                vest_info = {}
-
-        if use_safety:
-            # Luật mới: 3s không mũ / 3s không áo, định danh mặt -> số áo, TTS, cooldown 60s.
-            new_viols: List[Violation] = self._safety[i].process(
-                tracked=tracked, ppe_by_pid=ppe_by_pid, person_violations=person_violations,
-                identities=identities, vest_info=vest_info, frame_bgr=frame,
-                evidence_saver=self.storage.save_evidence, now=now)
-        else:
-            new_viols = self._states[i].process(
-                person_violations=person_violations,
-                active_pids=[pid for _, pid in tracked],
-                frame_bgr=frame,
-                person_bbox_by_id=person_bbox_by_id,
-                evidence_saver=self.storage.save_evidence,
-                now_wall=now,
-            )
-            for v in new_viols:
-                ident = identities.get(v.person_id) or {}
-                if ident.get("worker_id"):
-                    v.worker_id = ident["worker_id"]
-                    v.worker_name = ident.get("name")
+        # Luật an toàn (BR-40 .. BR-45): nhắc 1,5s, 10s không mũ / 3s không áo, cooldown 60s.
+        new_viols: List[Violation] = self._safety[i].process(
+            tracked=tracked, ppe_by_pid=ppe_by_pid, person_violations=person_violations,
+            identities=identities, frame_bgr=frame,
+            evidence_saver=self.storage.save_evidence, now=now)
 
         # Cổng: qua vạch -> check-in + liên kết áo / check-out + huỷ liên kết.
         if gate is not None:
             try:
-                gate.process(tracked, identities, vest_info, frame, now, ppe_by_pid=ppe_by_pid)
+                gate.process(tracked, identities, {}, frame, now, ppe_by_pid=ppe_by_pid)
             except Exception as e:
                 print(f"[Engine] cổng cam {i} lỗi: {e}")
 
@@ -376,7 +341,7 @@ class Engine:
 
         # Video: thêm "thiếu áo" theo luật có/không có box Vest (SafetyMonitor), không chỉ box NoVest.
         draw_viols = person_violations
-        shown = self._safety[i].display if use_safety and i in self._safety else {}
+        shown = self._safety[i].display if i in self._safety else {}
         if shown:
             draw_viols = {pid: dict(v) for pid, v in person_violations.items()}
             for pid, types in shown.items():
@@ -396,4 +361,4 @@ class Engine:
             self._last_encode[i] = now
             enc = self._encoders.get(i)
             if enc is not None:
-                enc.submit(frame, detections, tracked, draw_viols, identities, vest_info)
+                enc.submit(frame, detections, tracked, draw_viols, identities, {})

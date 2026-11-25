@@ -1,6 +1,6 @@
 # ADR-107 — Violations are timers on continued absence, with a cooldown shared by all cameras
 
-**Status:** `Accepted`
+**Status:** `Accepted — amended by ADR-123 (cooldown per tracked person, item and camera; SRS BR-44)`
 **Date:** 2026-11-09
 **Deciders:** Nguyen Vu An — Developer; Claude Code (Opus 5.5) — AI pair programmer
 **Context tags:** #safety

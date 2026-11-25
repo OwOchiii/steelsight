@@ -46,32 +46,15 @@
     <button class="btn btn-primary auth-btn" id="submit" type="submit">Đăng nhập</button>
   </form>
 
-  <!-- KÍCH HOẠT OFFLINE (license ký số — không cần internet) -->
-  <form id="form-activate-offline" autocomplete="off" hidden>
-    <label>Mã máy của bạn <small class="muted">(gửi mã này cho nhà cung cấp để xin license)</small></label>
-    <div style="display:flex;gap:6px">
-      <input id="machine-id" readonly style="font-family:Consolas,monospace;font-size:12px">
-      <button class="btn btn-ghost" id="copy-mid" type="button" title="Sao chép">📋</button>
-    </div>
-    <label>License (dán chuỗi nhà cung cấp cấp)</label>
-    <textarea id="off-key" required rows="4"
-      style="width:100%;background:var(--bg-soft);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:11px 12px;font-size:12px;font-family:Consolas,monospace;resize:vertical"></textarea>
+  <!-- TẠO TÀI KHOẢN ADMIN ĐẦU TIÊN (máy chưa có tài khoản nào) -->
+  <form id="form-setup" autocomplete="off" hidden>
     <label>Tên đăng nhập</label>
-    <input id="off-user" required>
+    <input id="setup-user" required>
     <label>Mật khẩu</label>
-    <input id="off-pass" type="password" required>
-    <button class="btn btn-ok auth-btn" id="off-submit" type="submit">Kích hoạt &amp; đăng nhập</button>
-  </form>
-
-  <!-- KÍCH HOẠT LẦN ĐẦU (online — tài khoản do nhà cung cấp cấp) -->
-  <form id="form-activate" autocomplete="off" hidden>
-    <label>Tên đăng nhập</label>
-    <input id="act-user" required>
-    <label>Mật khẩu</label>
-    <input id="act-pass" type="password" required>
-    <label>License key</label>
-    <input id="act-key" required>
-    <button class="btn btn-ok auth-btn" id="act-submit" type="submit">Kích hoạt &amp; đăng nhập</button>
+    <input id="setup-pass" type="password" autocomplete="new-password" required>
+    <label>Nhập lại mật khẩu</label>
+    <input id="setup-pass2" type="password" autocomplete="new-password" required>
+    <button class="btn btn-ok auth-btn" id="setup-submit" type="submit">Tạo tài khoản &amp; đăng nhập</button>
   </form>
 
   <div class="auth-msg" id="msg"></div>
@@ -84,22 +67,11 @@ const $ = (id) => document.getElementById(id);
 (async function init() {
   let s = {};
   try { s = await (await fetch("/api/auth-status")).json(); } catch {}
-  // Đã đăng nhập VÀ license còn hiệu lực -> vào app.
-  if (s.user && !s.license_blocked) { location.href = "/"; return; }
-  if ((s.license_mode === "offline" || s.license_mode === "keygen") && (s.needs_setup || s.license_blocked)) {
-    // Công trường KHÔNG cần internet: kích hoạt bằng license ký số, xác minh ngay trên máy.
-    $("subtitle").textContent = s.license_blocked ? "Gia hạn / Kích hoạt lại" : "Kích hoạt phần mềm (offline)";
-    $("form-activate-offline").hidden = false;
-    $("machine-id").value = s.machine_id || "—";
-    $("hint").textContent = (s.license_message || "Gửi MÃ MÁY cho nhà cung cấp, nhận license rồi dán vào đây.")
-      + " Không cần kết nối internet.";
-  } else if (s.needs_setup || s.license_blocked) {
-    // Máy mới HOẶC license hết hạn/tạm ngưng -> KÍCH HOẠT (LẠI) bằng license key nhà cung cấp cấp.
-    $("subtitle").textContent = s.license_blocked ? "Gia hạn / Kích hoạt lại" : "Kích hoạt phần mềm";
-    $("form-activate").hidden = false;
-    $("hint").textContent = s.license_blocked
-      ? "License đã hết hạn hoặc bị tạm ngưng. Nhập License key MỚI do nhà cung cấp cấp để kích hoạt lại."
-      : "Nhập Tên đăng nhập, Mật khẩu và License key do nhà cung cấp gửi.";
+  if (s.user) { location.href = "/"; return; }
+  if (s.needs_setup) {
+    $("subtitle").textContent = "Tạo tài khoản quản trị";
+    $("form-setup").hidden = false;
+    $("hint").textContent = "Máy chưa có tài khoản nào. Tạo tài khoản admin đầu tiên (mật khẩu tối thiểu 8 ký tự).";
   } else {
     $("subtitle").textContent = "Đăng nhập để tiếp tục";
     $("form-login").hidden = false;
@@ -118,37 +90,19 @@ $("form-login").addEventListener("submit", async (e) => {
   } catch { err("Lỗi kết nối máy chủ."); } finally { $("submit").disabled = false; }
 });
 
-$("form-activate").addEventListener("submit", async (e) => {
+$("form-setup").addEventListener("submit", async (e) => {
   e.preventDefault();
-  $("act-submit").disabled = true; err("Đang kích hoạt...");
+  if ($("setup-pass").value !== $("setup-pass2").value) { err("Mật khẩu nhập lại không khớp."); return; }
+  $("setup-submit").disabled = true;
   try {
-    const r = await fetch("/api/activate", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: $("act-user").value.trim(), password: $("act-pass").value,
-        license_key: $("act-key").value.trim() }) });
+    const r = await fetch("/api/setup", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: $("setup-user").value.trim(), password: $("setup-pass").value }) });
     const j = await r.json();
-    if (j.ok) location.href = "/"; else err(j.error || "Kích hoạt thất bại.");
-  } catch { err("Lỗi kết nối."); } finally { $("act-submit").disabled = false; }
+    if (j.ok) location.href = "/"; else err(j.error || "Tạo tài khoản thất bại.");
+  } catch { err("Lỗi kết nối máy chủ."); } finally { $("setup-submit").disabled = false; }
 });
 
-$("copy-mid").addEventListener("click", () => {
-  const v = $("machine-id").value;
-  navigator.clipboard?.writeText(v).then(() => err("Đã sao chép mã máy."), () => {});
-  $("machine-id").select();
-});
-
-$("form-activate-offline").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  $("off-submit").disabled = true; err("Đang kích hoạt offline...");
-  try {
-    const r = await fetch("/api/activate-offline", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ license: $("off-key").value.trim(),
-        username: $("off-user").value.trim(), password: $("off-pass").value }) });
-    const j = await r.json();
-    if (j.ok) location.href = "/"; else err(j.error || "Kích hoạt thất bại.");
-  } catch { err("Lỗi kích hoạt."); } finally { $("off-submit").disabled = false; }
-});
-
-function err(t) { const m = $("msg"); m.textContent = t; m.className = "auth-msg" + (t.includes("Đang") || t.includes("sao chép") ? "" : " err"); }
+function err(t) { const m = $("msg"); m.textContent = t; m.className = "auth-msg err"; }
 </script>
 </body>
 </html>

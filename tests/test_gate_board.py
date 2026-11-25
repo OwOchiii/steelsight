@@ -111,6 +111,10 @@ def test_rows_numbered_with_names(db_cfg):
     assert out["ok"] and out["day"] == "2026-11-12" and out["names"]
     assert [(r["no"], r["name"], r["time_in"], r["time_out"]) for r in out["rows"]] == [
         (1, "Nguyễn Văn A", "07:01:02", "11:30:00"), (2, "Trần Thị B", "07:15:40", None)]
+    # CR-01: no vest number on the gate screen and no ppe_vest / ppe_linking query.
+    assert all("vest_code" not in r for r in out["rows"])
+    from steelsight.gate import board
+    assert "ppe_" not in board.SQL_TODAY
     assert seen[0]["user"] == "steelsight_detection.ref"
 
 

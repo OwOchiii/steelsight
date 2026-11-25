@@ -3,16 +3,23 @@ import time
 from steelsight.erp.outbox import Outbox, SyncGate
 
 
-def test_events_come_out_in_order_per_lane(engine):
+def test_events_come_out_in_order(engine):
     ob = Outbox(engine)
     a = ob.put("gate_in", {"n": 1})
-    ob.put("alert", {"n": 2}, lane="api")
+    ob.put("violation", {"n": 2})
     ob.put("gate_out", {"n": 3})
     head = ob.head("db")
     assert head["event_id"] == a and head["payload"] == {"n": 1}
     ob.mark_done(head["seq"])
-    assert ob.head("db")["kind"] == "gate_out"
-    assert ob.head("api")["kind"] == "alert"
+    assert ob.head("db")["kind"] == "violation"
+
+
+def test_burst_alert_and_telegram_lanes_are_gone(engine):
+    import pytest
+    ob = Outbox(engine)
+    for lane in ("api", "tg"):                    # CR-02 and Telegram removal
+        with pytest.raises(ValueError):
+            ob.put("alert", {}, lane=lane)
 
 
 def test_retry_keeps_the_head_until_its_time(engine):
