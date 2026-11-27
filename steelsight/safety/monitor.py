@@ -10,8 +10,12 @@ Luật an toàn THEO THỜI GIAN cho mỗi người đang track, mỗi camera (S
   - thiếu cả hai -> MỘT vi phạm MISSING_BOTH (ERP: NO_HARD_HAT_AND_VEST, BR-45).
 
 Người vi phạm KHÔNG được quyết định ở đây: khuôn mặt khớp (>= FACE_MATCH_THRESHOLD) chỉ là GỢI Ý
-kèm độ giống (BR-47); HSE xác nhận người, người lạ hoặc bỏ qua trên ERP (BR-48). Vì vậy câu
-cảnh báo trên loa không nêu tên ai.
+kèm độ giống (BR-47); HSE xác nhận người, người lạ hoặc bỏ qua trên ERP (BR-48). Loa vẫn đọc tên
+người được gợi ý (để người đó sửa ngay) — câu đọc không phải quyết định, HSE vẫn xác nhận trên ERP.
+Không nhận ra mặt -> "Có người ...".
+
+quiet=True (camera cổng / máy quét): không đọc gì — GateMonitor đã đọc một câu cho lượt đó —
+và đánh dấu spoken để trình duyệt cũng không đọc câu chung chồng lên lời chào.
 """
 import threading
 import uuid
@@ -32,10 +36,11 @@ _WHAT = {
 }
 
 
-def speech_text(vtype: ViolationType, location: str) -> str:
-    """Câu cảnh báo VI PHẠM (đã ghi CSDL). Không nêu tên: người do HSE xác nhận (BR-48)."""
+def speech_text(vtype: ViolationType, location: str, name: Optional[str] = None) -> str:
+    """Câu cảnh báo VI PHẠM (đã ghi CSDL). name = người khuôn mặt GỢI Ý (HSE vẫn xác nhận, BR-48)."""
     what = _WHAT.get(vtype, "vi phạm quy định an toàn")
-    return f"Cảnh báo! Có người {what} tại {location}."
+    who = str(name).strip() if name else ""
+    return f"Cảnh báo! {who or 'Có người'} {what} tại {location}."
 
 
 # Nhắc nhở NHANH (chưa phải vi phạm, không ghi CSDL): câu cố định -> sinh sẵn mp3 lúc khởi động.
@@ -84,11 +89,13 @@ def _new_state(now: float) -> dict:
 class SafetyMonitor:
     """Luật an toàn + sinh Violation cho MỘT camera."""
 
-    def __init__(self, location: str, cam_index: int, cooldowns: CooldownBook, speaker=None):
+    def __init__(self, location: str, cam_index: int, cooldowns: CooldownBook, speaker=None,
+                 quiet: bool = False):
         self.location = location
         self.cam = cam_index
         self.cooldowns = cooldowns
-        self.speaker = speaker
+        self.quiet = quiet
+        self.speaker = None if quiet else speaker
         self._st: Dict[int, dict] = {}
         # pid -> {ViolationType} đang THIẾU để vẽ lên video (không có box Vest >= VEST_DISPLAY_SECONDS).
         self.display: Dict[int, set] = {}
@@ -164,9 +171,9 @@ class SafetyMonitor:
             if evidence_saver and frame_bgr is not None:
                 ev_path = evidence_saver(frame_bgr, bbox, vtype, self.location, pid)
 
-            spoken = False
+            spoken = self.quiet          # camera cổng: trình duyệt cũng không đọc
             if self.speaker is not None:
-                spoken = self.speaker.say(speech_text(vtype, self.location))
+                spoken = self.speaker.say(speech_text(vtype, self.location, name))
             new.append(Violation(
                 id=str(uuid.uuid4()), violation_type=vtype, confidence=conf,
                 timestamp=datetime.now(), bbox=bbox, location=self.location, person_id=pid,

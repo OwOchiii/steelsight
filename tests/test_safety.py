@@ -46,8 +46,8 @@ def test_reminder_comes_fast_and_only_once_then_violation_at_10s(mon):
     assert sp.said == [reminder_text({"helmet"})] == ["Vui lòng đội mũ bảo hộ."]
     viols = run(m, 10.0, 10.0)                         # BR-43: 10 s without a hard hat
     assert [v.violation_type for v in viols] == [ViolationType.MISSING_HELMET]
-    # BR-48: nobody is named on the speaker; the face is only a suggestion with its similarity.
-    assert sp.said[-1] == "Cảnh báo! Có người không đội mũ bảo hộ tại Khu B."
+    # The suggested person is named on the speaker; the record is still only a suggestion (BR-48).
+    assert sp.said[-1] == "Cảnh báo! W007 không đội mũ bảo hộ tại Khu B."
     v = viols[0]
     assert v.spoken and v.worker_id == "7" and v.suggestion_similarity == 0.62
     assert v.subject_type == "suggested" and v.identity_source == "face"
@@ -154,3 +154,19 @@ def test_far_away_person_is_never_painted(mon, cfg):
     for t in (0.0, 1.0, 2.0, 3.0):
         m.process([(tiny, 1)], {}, {}, {}, None, None, t)
     assert m.display == {}
+
+
+def test_unrecognised_face_is_spoken_as_someone(mon):
+    m, sp = mon
+    run(m, 0.0, 10.0, worker=None)
+    assert sp.said[-1] == "Cảnh báo! Có người không đội mũ bảo hộ tại Khu B."
+
+
+def test_gate_camera_is_quiet_and_tells_the_browser_not_to_speak(cfg):
+    cfg(EARLY_WARNING_ENABLED=True, EARLY_WARNING_SECONDS=1.5, HELMET_MISSING_SECONDS=10.0,
+        VEST_MISSING_SECONDS=3.0, VIOLATION_COOLDOWN_SECONDS=60.0, SAFETY_MIN_PERSON_PX=40)
+    sp = FakeSpeaker()
+    m = SafetyMonitor("Cổng", 0, CooldownBook(), sp, quiet=True)
+    viols = run(m, 0.0, 10.0)
+    assert sp.said == []
+    assert len(viols) == 1 and viols[0].spoken

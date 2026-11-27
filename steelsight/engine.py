@@ -161,10 +161,10 @@ class Engine:
                     g = None
                 if g is not None:
                     self._gates[i] = g
-            # Camera cổng: GateMonitor đọc MỘT câu mỗi lượt (tên + PPE còn thiếu), nên SafetyMonitor
-            # ở đây không đọc thêm. Vi phạm vẫn được ghi như mọi camera.
+            # Camera cổng / máy quét: GateMonitor đọc MỘT câu mỗi lượt (tên + PPE còn thiếu), nên
+            # SafetyMonitor ở đây im lặng — cả loa máy chủ lẫn trình duyệt. Vi phạm vẫn được ghi.
             self._safety[i] = SafetyMonitor(cam.get("name", f"Camera {i + 1}"), i, self._cooldowns,
-                                            None if i in self._gates else self.speaker)
+                                            self.speaker, quiet=i in self._gates)
         self._thread = threading.Thread(target=self._loop, daemon=True, name="steelsight-engine")
         self._thread.start()
 

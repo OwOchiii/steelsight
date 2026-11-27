@@ -140,9 +140,19 @@ class AppState:
         """Sinh sẵn câu chào / tạm biệt của từng công nhân -> cổng đọc ngay, cả khi mất mạng sau đó."""
         if not config.TTS_ENABLED:
             return
+        from steelsight.core.domain import ViolationType
+        from steelsight.safety.monitor import speech_text
+        kinds = (ViolationType.MISSING_HELMET, ViolationType.MISSING_VEST, ViolationType.MISSING_BOTH)
+        zones = [c.get("name", f"Camera {i + 1}") for i, c in enumerate(self.cameras)
+                 if str(c.get("role") or "zone").lower() not in ("gate", "scanner")]
         texts = []
         for w in self.gallery.list_workers():
-            texts += [checkin_speech(w["name"]), checkout_speech(w["name"])]
+            name = w["name"]
+            # Lời chào kèm mọi kiểu nhắc PPE còn thiếu (vào thiếu mũ/áo vẫn đọc ngay, kể cả mất mạng).
+            texts += [checkin_speech(name, m) for m in ((), ("helmet",), ("vest",), ("helmet", "vest"))]
+            texts.append(checkout_speech(name))
+            # Cảnh báo vi phạm có tên người được gợi ý, cho từng camera PPE.
+            texts += [speech_text(k, z, name) for z in zones for k in kinds]
         if texts:
             self.speaker.prewarm(texts)
 
