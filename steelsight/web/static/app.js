@@ -539,10 +539,18 @@ document.querySelectorAll("#imgsz-seg button").forEach((b) =>
     updateSettingsDirty();
   }));
 
+// imgsz đang chọn; không nút nào khớp (vd settings.json có giá trị lạ) -> giữ giá trị hiện tại.
+function selectedImgsz() {
+  const b = document.querySelector("#imgsz-seg button.on");
+  return b ? +b.dataset.v : (snapshot?.settings?.detect_imgsz ?? 320);
+}
 $("settings-save").addEventListener("click", async () => {
+  try { await saveSettings(); }
+  catch (e) { toast("Lưu cài đặt thất bại: " + e, "danger"); }
+});
+async function saveSettings() {
   const body = {
     confidence_threshold: +$("conf-slider").value / 100,
-    detect_imgsz: +document.querySelector("#imgsz-seg button.on").dataset.v,
     early_warning_enabled: $("sw-early-warn").checked,
     early_warning_seconds: +$("early-warn-sec").value || 1.5,
     helmet_missing_seconds: +$("helmet-sec").value || 10,
@@ -577,12 +585,15 @@ $("settings-save").addEventListener("click", async () => {
     report_email_to: $("email-to").value.trim(),
   };
   const pw = $("smtp-pass").value.trim(); if (pw) body.smtp_password = pw;
+  // Chỉ gửi imgsz khi đổi thật: server nạp lại model mỗi lần nhận khoá này.
+  const imgsz = selectedImgsz();
+  if (imgsz !== snapshot?.settings?.detect_imgsz) body.detect_imgsz = imgsz;
   const r = await postSettings(body);
   if (!r) return;
   $("smtp-pass").value = "";
   markSettingsSaved();
   toast("Đã lưu & áp dụng cài đặt.", "ok");
-});
+}
 
 // Gửi cài đặt; báo lỗi thật thay vì luôn hiện "đã lưu". Trả settings mới hoặc null.
 async function postSettings(body) {
