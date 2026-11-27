@@ -115,6 +115,9 @@ The session was opened in the ERP's folder. Only one test script in this app cha
 | 11:02 | Check Report 4 against the code and this app | This app no longer matches Report 4: it is a Windows desktop app (not Docker), with no EasyOCR, vest links, burst alerts or licensing, and its packages are `core`, `vision`, `people`, `gate`, `safety`, `records`, `erp` and `web`. The licensing removal was confirmed | None |
 | 11:30 | ERP migration V26 | `tests/erp_integration_check.py`: the vest check now confirms the ERP has no `ppe_linking` table, and the header says V1..V26. Run against the ERP's migrations with Docker: 22 of 22 | Not committed |
 | 11:51 | Write today's logs and the design documents | This update; copies of the ERP's `transcript/25-11-2026.md` and `chatlog/ai-log.md`; `docs/erp_docs/` synced with the ERP's docs, plus its new system, detailed, integration, and security and report design and the detection-app contract | Not committed |
+| 12:50 | Report 5 (test documentation) for the ERP | This app's pytest suite ran twice on Linux with CPU libraries: 166 of 167, then 167 of 167. The failure is `test_vest_ocr.test_debug_mode_shows_every_candidate_and_keeps_only_recent_crops`, flaky because five debug crops saved in the same millisecond share a file name; it tests the vest OCR code the app no longer uses (CR-01). Listed as DEF-04 in Report 5 | None |
+| 14:17 | A local version of the ERP | `docs/local-run.md` (copied to `docs/erp_docs/`) shows how to point this app at the local database with `STEELSIGHT_DB_URL` and the `CAM-01` code | None |
+| 20:20 | Today's logs | This update, and copies of the ERP's `transcript/25-11-2026.md` and `chatlog/ai-log.md` | Not committed |
 
 
 ### 2026-11-11
@@ -220,6 +223,7 @@ The session was opened in the ERP's folder. Only one test script in this app cha
 
 ## Open items
 
+- Remove `people/vest.py`, `people/marker.py` and their tests, including the flaky `test_vest_ocr` debug-crop test (Report 5, DEF-04).
 - The ERP's V26 dropped `ppe_vest`, `ppe_linking`, both `ppe_linking_id` columns and `safety_alert`, and added `zone.code` (GATE-IN, GATE-PPE, AREA-A …). This app doesn't use the dropped parts. Its camera settings should choose the zone by `zone.code`, as SRS 3.2.30 says.
 
 - The 23 November work isn't committed: the SRS changes, the removed features, the docs and the rewritten integration check.
