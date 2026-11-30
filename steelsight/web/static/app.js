@@ -726,10 +726,13 @@ async function loadCameraList() {
     const scanner = c.role === "scanner";
     const lineTxt = gate ? (c.gate_line ? "✓ đã vẽ vạch" : "⚠ chưa vẽ vạch")
       : scanner ? "quét lần 1 = vào, lần sau = ra" : "";
-    const known = c.code ? (c.erp_known ? "✓ có trên ERP" : "⚠ chưa thấy trên ERP") : "⚠ thiếu mã";
+    const known = c.code ? (c.erp_known ? `✓ khu vực: ${esc(c.zone || "—")}` : "⚠ chưa thấy trên ERP") : "⚠ thiếu mã";
     return `
     <div class="cam-row" style="flex-wrap:wrap">
-      <div style="flex:1;min-width:220px"><b>${esc(c.name || "Camera")}</b><small class="muted">${esc(c.source)}</small>
+      <div style="flex:1;min-width:220px">
+        <input class="cam-name" data-name="${key}" data-was="${esc(c.name || "")}" value="${esc(c.name || "")}"
+               maxlength="100" placeholder="Tên camera" aria-label="Tên camera">
+        <small class="muted">${esc(c.source)}</small>
         <div class="cam-erp">
           <select class="select sm" data-role="${key}" data-was="${esc(c.role || "zone")}">
             <option value="zone" ${gate || scanner ? "" : "selected"}>Khu vực</option>
@@ -746,7 +749,7 @@ async function loadCameraList() {
   }).join("")
     : `<p class="muted">Chưa có camera nào. Thêm bên dưới.</p>`;
   $("cam-save").hidden = !cams.length;
-  $("cam-list").querySelectorAll("select[data-role], input[data-code]").forEach((el) =>
+  $("cam-list").querySelectorAll("select[data-role], input[data-code], input[data-name]").forEach((el) =>
     el.addEventListener(el.tagName === "SELECT" ? "change" : "input", updateCamSave));
   updateCamSave();
   $("cam-list").querySelectorAll("button[data-line]").forEach((b) =>
@@ -775,7 +778,10 @@ function camChanges() {
     const key = sel.dataset.role;
     const input = $("cam-list").querySelector(`input[data-code="${CSS.escape(key)}"]`);
     const code = input.value.trim();
-    return sel.value !== sel.dataset.was || code !== input.dataset.was ? { id: key, role: sel.value, code } : null;
+    const nameInput = $("cam-list").querySelector(`input[data-name="${CSS.escape(key)}"]`);
+    const name = nameInput.value.trim() || nameInput.dataset.was;     // để trống = giữ tên cũ
+    const changed = sel.value !== sel.dataset.was || code !== input.dataset.was || name !== nameInput.dataset.was;
+    return changed ? { id: key, name, role: sel.value, code } : null;
   }).filter(Boolean);
 }
 

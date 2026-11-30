@@ -108,7 +108,7 @@ def _scale_box(b, s: float):
 
 class Engine:
     def __init__(self, cameras: List[dict], detector: Detector, storage, bus: EventBus,
-                 face=None, speaker=None, gate_factory=None, on_violation=None):
+                 face=None, speaker=None, gate_factory=None, on_violation=None, place_of=None):
         self.cameras = cameras
         self.detector = detector
         self.storage = storage
@@ -118,6 +118,8 @@ class Engine:
         # gate_factory(i, cam) -> gate.GateMonitor | None (camera vai trò "gate" có vạch cổng)
         self.gate_factory = gate_factory
         self.on_violation = on_violation   # callback(Violation) -> đẩy vào outbox ERP
+        # (cam, i) -> tên nơi hiện trên thông báo vi phạm / đọc ở loa; mặc định tên camera.
+        self._place_of = place_of
         self._gates: Dict[int, object] = {}
         self._cooldowns = CooldownBook()   # cooldown 60s theo người được track trên từng camera (BR-44)
 
@@ -137,6 +139,15 @@ class Engine:
         self._thread: Optional[threading.Thread] = None
 
     # ------------------------------------------------------------------
+    def place_of(self, cam: dict, i: int) -> str:
+        name = cam.get("name") or f"Camera {i + 1}"
+        if self._place_of is None:
+            return name
+        try:
+            return self._place_of(cam) or name
+        except Exception:
+            return name
+
     def start(self):
         self._stop.clear()
         if self.face:
@@ -164,7 +175,7 @@ class Engine:
                     g.check_ppe = False
                     self._gates[i] = g
             # Camera cổng / máy quét không chạy SafetyMonitor (_process bỏ qua), nên im lặng ở đây.
-            self._safety[i] = SafetyMonitor(cam.get("name", f"Camera {i + 1}"), i, self._cooldowns,
+            self._safety[i] = SafetyMonitor(lambda cam=cam, i=i: self.place_of(cam, i), i, self._cooldowns,
                                             self.speaker, quiet=i in self._gates)
         self._thread = threading.Thread(target=self._loop, daemon=True, name="steelsight-engine")
         self._thread.start()

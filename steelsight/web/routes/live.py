@@ -34,11 +34,13 @@ async def stream(cam_index: int):
 
 
 @router.get("/stream/{cam_index}/still")
-def stream_still(cam_index: int):
+async def stream_still(cam_index: int):
     """
     Frame MỚI NHẤT (đã vẽ box / nhãn) dạng 1 ảnh JPEG — cho ô xem nhỏ trên dashboard.
     Ô nhỏ hỏi từng ảnh thay vì giữ luồng MJPEG mở mãi: trình duyệt chỉ cho ~6 kết nối / máy chủ,
     4 luồng MJPEG + màn hình cổng là hết chỗ -> ô xem nhỏ (và cả các API khác) bị treo.
+    async: chỉ đọc ảnh trong bộ nhớ, không chờ gì -> không dùng threadpool. Bản def thường từng bị treo
+    khi mất mạng: các API đang chờ Supabase giữ hết thread của threadpool, ô xem nhỏ không còn thread.
     """
     eng = state.engine
     _, buf = eng.frame(cam_index) if eng is not None else (-1, None)

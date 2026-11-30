@@ -72,7 +72,7 @@ class AppState:
             from steelsight.core.domain import ViolationType
             kinds = (ViolationType.MISSING_HELMET, ViolationType.MISSING_VEST, ViolationType.MISSING_BOTH)
             self.speaker.prewarm(reminder_texts() +
-                                 [speech_text(k, c.get("name", f"Camera {i + 1}"))
+                                 [speech_text(k, self.place_of(c) or c.get("name", f"Camera {i + 1}"))
                                   for i, c in enumerate(self.cameras) for k in kinds])
         except Exception:
             pass
@@ -110,7 +110,8 @@ class AppState:
             self._gate_repeats = RepeatBook()   # mọi camera cổng dùng chung -> không check-in trùng
             self.engine = Engine(self.cameras, self.detector, self.storage, self.bus, face=self.face,
                                  speaker=self.speaker,
-                                 gate_factory=self._make_gate, on_violation=self._to_erp)
+                                 gate_factory=self._make_gate, on_violation=self._to_erp,
+                                 place_of=self.place_of)
             self.engine.start()
         self.bus.push("system", {"message": f"Engine chạy: {self.detector.backend_label}"})
 
@@ -143,8 +144,8 @@ class AppState:
         from steelsight.core.domain import ViolationType
         from steelsight.safety.monitor import speech_text
         kinds = (ViolationType.MISSING_HELMET, ViolationType.MISSING_VEST, ViolationType.MISSING_BOTH)
-        zones = [c.get("name", f"Camera {i + 1}") for i, c in enumerate(self.cameras)
-                 if str(c.get("role") or "zone").lower() not in ("gate", "scanner")]
+        zones = {self.place_of(c) or c.get("name", f"Camera {i + 1}") for i, c in enumerate(self.cameras)
+                 if str(c.get("role") or "zone").lower() not in ("gate", "scanner")}
         texts = []
         for w in self.gallery.list_workers():
             name = w["name"]
@@ -155,6 +156,10 @@ class AppState:
             texts += [speech_text(k, z, name) for z in zones for k in kinds]
         if texts:
             self.speaker.prewarm(texts)
+
+    def place_of(self, cam: dict) -> str:
+        """Tên hiện trên thông báo: khu vực ERP của camera (theo Mã ERP), chưa có thì tên camera."""
+        return self.reference.zone_of(cam.get("code")) or cam.get("name") or ""
 
     def _make_gate(self, i: int, cam: dict):
         """"gate" có vạch cổng hợp lệ -> GateMonitor; "scanner" -> ScannerMonitor; còn lại None."""
@@ -167,6 +172,7 @@ class AppState:
             s.code_of = self.gallery.code_of
             s.name_of = self.gallery.name_of
             s.shifts_of = self.reference.shifts_of
+            s.place = lambda cam=cam: self.place_of(cam)
             s.speaker = self.speaker
             return s
         if role != "gate":
@@ -182,6 +188,7 @@ class AppState:
                         local_log=self.storage.log_gate, repeats=self._gate_repeats)
         g.code_of = self.gallery.code_of
         g.name_of = self.gallery.name_of
+        g.place = lambda cam=cam: self.place_of(cam)
         g.speaker = self.speaker
         return g
 

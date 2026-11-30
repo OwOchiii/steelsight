@@ -81,7 +81,10 @@ def _camera_key(cam: dict) -> str:
 
 
 def _erp_fields(cam: dict, spec: dict) -> dict:
-    """Giữ vai trò (gate|scanner|zone), mã camera ERP và vạch cổng từ khai báo của khách."""
+    """Giữ tên hiển thị, vai trò (gate|scanner|zone), mã camera ERP và vạch cổng từ khai báo của khách."""
+    name = str(spec.get("name") or "").strip()[:100]
+    if name:
+        cam["name"] = name
     role = str(spec.get("role") or cam.get("role") or "zone").lower()
     cam["role"] = role if role in ("gate", "scanner", "zone") else "zone"
     code = str(spec.get("code") or cam.get("code") or "").strip()[:100]
@@ -99,7 +102,8 @@ def _public_camera(c: dict) -> dict:
     return {"name": c.get("name", ""), "id": c.get("id", ""), "source": c.get("source"),
             "role": c.get("role", "zone"), "code": c.get("code", ""),
             "gate_line": c.get("gate_line"),
-            "erp_known": state.reference.has_camera(c.get("code") or "")}
+            "erp_known": state.reference.has_camera(c.get("code") or ""),
+            "zone": state.reference.zone_of(c.get("code") or "")}
 
 
 @router.get("/api/cameras")
@@ -112,7 +116,7 @@ def api_cameras_list():
 async def api_cameras_config(body: dict):
     """Sửa vai trò / mã ERP / vạch cổng của camera có sẵn, lưu MỘT lần (engine khởi động lại một lần):
       - {id, role?, code?, gate_line?}           -> 1 camera
-      - {"cameras": [{id, role?, code?}, ...]}   -> nhiều camera (nút "Lưu camera" ở Cài đặt)
+      - {"cameras": [{id, name?, role?, code?}, ...]} -> nhiều camera (nút "Lưu camera" ở Cài đặt)
     """
     changes = body["cameras"] if isinstance(body.get("cameras"), list) else [body]
     cams = [dict(c) for c in state.cameras]

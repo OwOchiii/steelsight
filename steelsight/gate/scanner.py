@@ -169,10 +169,10 @@ class ScannerMonitor(GateMonitor):
         last_dir = plan["last_direction"] if plan["last_direction"] in ("in", "out") else "in"
         shift = plan["shift"]
         if plan["reason"] == "shift":
-            self._system(f"{self.cam_name}: {name} đã chấm công vào lúc {last:%H:%M} — chưa hết ca, "
+            self._system(f"{self.place()}: {name} đã chấm công vào lúc {last:%H:%M} — chưa hết ca, "
                          f"chấm công ra từ {again:%H:%M}")
         else:
-            self._system(f"{self.cam_name}: {name} đã quét lúc {last:%H:%M} — "
+            self._system(f"{self.place()}: {name} đã quét lúc {last:%H:%M} — "
                          f"có thể quét lại từ {again:%H:%M} để đổi vào/ra")
         if self.bus is None:
             return

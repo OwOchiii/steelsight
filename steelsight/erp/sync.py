@@ -223,6 +223,10 @@ class ErpReference:
     def has_camera(self, code: str) -> bool:
         return code in self.cameras
 
+    def zone_of(self, code) -> Optional[str]:
+        """Tên khu vực ERP của camera (theo mã camera); None khi chưa nạp / không có trên ERP."""
+        return (self.cameras.get(str(code or "").strip()) or {}).get("zone_name")
+
     def shifts_of(self, user_id) -> list:
         """Ca (không huỷ) của người này từ hôm qua tới ngày mai, theo giờ bắt đầu."""
         try:
@@ -298,8 +302,9 @@ class ErpSync:
         import psycopg
         self.state = "connecting"
         params = dict(config.erp_db_params() or {})
+        from steelsight.gate.board import DEAD_LINK
         self._conn = psycopg.connect(params.pop("conninfo", ""), connect_timeout=10,
-                                     application_name="steelsight-detection", **params)
+                                     application_name="steelsight-detection", **{**DEAD_LINK, **params})
         self.state = "online"
         return self._conn
 

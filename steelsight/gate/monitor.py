@@ -25,7 +25,7 @@ import os
 import threading
 import uuid
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from steelsight.core import config
 from steelsight.erp.mapping import aware, snapshot_object
@@ -142,6 +142,7 @@ class GateMonitor:
                  repeats: Optional[RepeatBook] = None):
         self.cam = cam_index
         self.cam_name = cam_name
+        self.place: Callable[[], str] = lambda: cam_name   # tên hiện trên thông báo (khu vực ERP)
         self.camera_code = camera_code
         self.line = line
         self.links = links              # identity.LinkBook
@@ -237,7 +238,7 @@ class GateMonitor:
             if not p["face"]:
                 if timed_out:
                     self._pending.pop(pid, None)
-                    self._system(f"{self.cam_name}: có người vào nhưng không nhận ra khuôn mặt")
+                    self._system(f"{self.place()}: có người vào nhưng không nhận ra khuôn mặt")
                 return None
             elapsed = now - p["t"]
             if (self._needs_ppe() and not timed_out
@@ -250,7 +251,7 @@ class GateMonitor:
         if not uid:
             if timed_out:
                 self._pending.pop(pid, None)
-                self._system(f"{self.cam_name}: có người ra nhưng không nhận ra khuôn mặt")
+                self._system(f"{self.place()}: có người ra nhưng không nhận ra khuôn mặt")
             return None
         self._pending.pop(pid, None)
         return self._commit_out(int(uid), p, now)

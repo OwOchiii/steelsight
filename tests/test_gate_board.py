@@ -177,3 +177,45 @@ def test_photos_matched_by_worker_direction_and_time():
     assert (out[0]["photo_in"], out[0]["photo_out"]) == ("/attendance-img/a.jpg", "/attendance-img/b.jpg")
     assert out[1]["photo_in"] is None and out[1]["photo_out"] is None   # 1 s off: not this visit
     assert "photo_in" not in rows[0]                                      # cached rows untouched
+
+
+def test_while_supabase_hangs_other_requests_get_an_answer_at_once(db_cfg):
+    """Lost network: one request waits on Supabase; the others must not queue behind it and hold the
+    server's thread pool (that froze the camera tiles on the dashboard)."""
+    import threading
+    import time
+
+    started, release = threading.Event(), threading.Event()
+
+    def hang(params):
+        started.set()
+        release.wait(5)
+        raise OSError("timeout")
+
+    b = GateBoard(connect=hang)
+    first = threading.Thread(target=b.today)
+    first.start()
+    assert started.wait(2)
+    t0 = time.monotonic()
+    out = b.today()                                     # while the first is still stuck
+    assert time.monotonic() - t0 < 0.5
+    assert out["ok"] is False and "Đang kết nối" in out["error"]
+    release.set()
+    first.join(2)
+    assert "timeout" in b.today()["error"]              # the failure is then what everyone sees
+
+
+def test_connections_notice_a_dead_link(db_cfg, monkeypatch):
+    import sys
+    import types
+    calls = []
+    monkeypatch.setitem(sys.modules, "psycopg",
+                        types.SimpleNamespace(connect=lambda conninfo, **kw: calls.append(kw)))
+    boardmod._default_connect({"conninfo": "postgresql://x/postgres"})
+    assert calls[0]["keepalives"] == 1 and calls[0]["keepalives_idle"] == 10
+
+
+def test_the_dashboard_still_image_does_not_use_the_thread_pool():
+    import inspect
+    from steelsight.web.routes.live import stream_still
+    assert inspect.iscoroutinefunction(stream_still)

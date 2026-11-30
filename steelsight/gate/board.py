@@ -56,12 +56,16 @@ def attach_photos(rows: list, gate_events: list, url_of: Callable[[Optional[str]
     return out
 
 
+# Phát hiện kết nối đã chết (mất mạng, không có gói RST) sau ~25 giây thay vì vài phút.
+DEAD_LINK = {"keepalives": 1, "keepalives_idle": 10, "keepalives_interval": 5, "keepalives_count": 3}
+
+
 def _default_connect(params: dict):
     import psycopg
     params = dict(params)
     conninfo = params.pop("conninfo")
     return psycopg.connect(conninfo, connect_timeout=10, autocommit=True,
-                           application_name="steelsight-gate-board", **params)
+                           application_name="steelsight-gate-board", **{**DEAD_LINK, **params})
 
 
 def _is_privilege_error(e: Exception) -> bool:
@@ -83,18 +87,32 @@ class GateBoard:
         self._cache_at = 0.0
         self._names_ok = True
         self._names_failed_at = 0.0
+        self._loading = False
 
     # ------------------------------------------------------------------
     def today(self) -> dict:
         """{ok, day, tz, names, rows:[{no, user_id, name, employee_code, time_in, time_out,
-        auto_closed, last_at}], error}. last_at = epoch của thao tác gần nhất (ra, nếu chưa ra thì vào). Kết quả được giữ GATE_BOARD_REFRESH_SECONDS giây."""
+        auto_closed, last_at}], error}. last_at = epoch của thao tác gần nhất (ra, nếu chưa ra thì vào). Kết quả được giữ GATE_BOARD_REFRESH_SECONDS giây.
+
+        Chỉ MỘT request đọc Supabase một lúc, và không giữ khoá trong lúc đọc: mất mạng thì kết nối / truy
+        vấn có thể treo nhiều giây, các request khác nhận ngay kết quả cũ thay vì xếp hàng giữ thread của
+        threadpool (hết thread -> ô xem camera trên dashboard đứng hình).
+        """
         with self._lock:
             now = self._clock()
-            if self._cache is not None and now - self._cache_at < float(config.GATE_BOARD_REFRESH_SECONDS):
-                return self._cache
-            self._cache = self._load(now)
-            self._cache_at = now
-            return self._cache
+            fresh = self._cache is not None and now - self._cache_at < float(config.GATE_BOARD_REFRESH_SECONDS)
+            if fresh or self._loading:
+                return self._cache or {"ok": False, "tz": config.SITE_TIME_ZONE, "rows": [],
+                                       "names": self._names_ok, "error": "Đang kết nối Supabase…"}
+            self._loading = True
+        try:
+            result = self._load(now)
+        finally:
+            with self._lock:
+                self._loading = False
+        with self._lock:
+            self._cache, self._cache_at = result, self._clock()
+        return result
 
     def close(self):
         with self._lock:

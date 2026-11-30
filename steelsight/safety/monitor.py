@@ -89,9 +89,21 @@ def _new_state(now: float) -> dict:
 class SafetyMonitor:
     """Luật an toàn + sinh Violation cho MỘT camera."""
 
-    def __init__(self, location: str, cam_index: int, cooldowns: CooldownBook, speaker=None,
+    @property
+    def location(self) -> str:
+        loc = self._location
+        if callable(loc):
+            try:
+                return loc()
+            except Exception:
+                return ""
+        return loc
+
+    def __init__(self, location, cam_index: int, cooldowns: CooldownBook, speaker=None,
                  quiet: bool = False):
-        self.location = location
+        # Nơi xảy ra vi phạm, hiện trên thông báo + đọc ở loa: chuỗi, hoặc hàm trả về tên khu vực ERP
+        # (khu vực nạp từ ERP sau khi engine chạy, và có thể đổi lúc nạp lại).
+        self._location = location
         self.cam = cam_index
         self.cooldowns = cooldowns
         self.quiet = quiet
