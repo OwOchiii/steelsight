@@ -10,7 +10,10 @@ Theo dõi điểm CHÂN của mỗi track (giữa cạnh dưới box người); 
 Vùng chết GATE_LINE_MARGIN quanh vạch chống rung; đổi chiều khi chưa chốt = huỷ (bước lùi lại);
 cùng người + cùng chiều trong GATE_REPEAT_SECONDS = bỏ qua.
 
-GATE_REQUIRE_PPE (mặc định bật): khi vào, chờ thêm tới GATE_PPE_WAIT_SECONDS (tính từ lúc qua vạch)
+check_ppe = False (engine đặt cho mọi camera cổng / máy quét): không xét mũ / áo — chấm công ngay khi
+nhận ra mặt, không chờ, không nhắc, không ghi món thiếu. Camera cổng chỉ chạy box người của YOLO.
+
+GATE_REQUIRE_PPE (mặc định bật, chỉ khi check_ppe): khi vào, chờ thêm tới GATE_PPE_WAIT_SECONDS (tính từ lúc qua vạch)
 để thấy ĐỦ mũ (đội trên đầu) + áo trên người. Hết giờ vẫn CHECK-IN — giờ vào luôn là lúc qua vạch —
 và ghi món còn thiếu vào ghi chú (check_in.note). Check-in không bao giờ bị chặn (SRS EX-05).
 
@@ -114,6 +117,23 @@ def checkout_speech(name: str) -> str:
     return f"Tạm biệt {name}, đã chấm công ra."
 
 
+def visit_in_speech(name: str) -> str:
+    """Lượt VÀO không phải chấm công (không có ca, hoặc ngoài khung giờ vào ca)."""
+    return f"Xin chào {name}."
+
+
+def visit_out_speech(name: str) -> str:
+    return f"Tạm biệt {name}."
+
+
+def _shift_fields(p: dict) -> dict:
+    """attendance = lượt này là chấm công vào / ra một ca; kèm giờ ca để màn hình cổng hiện."""
+    shift = p.get("shift")
+    return {"attendance": bool(p.get("attendance", True)),
+            "shift_start": f"{shift[0]:%H:%M}" if shift else None,
+            "shift_end": f"{shift[1]:%H:%M}" if shift else None}
+
+
 class GateMonitor:
     """Một camera cổng. Gọi process() mỗi frame sau khi có identities / vest_info."""
 
@@ -133,6 +153,7 @@ class GateMonitor:
         self._pending: Dict[int, dict] = {}
         self.repeats = repeats or RepeatBook()   # truyền chung 1 sổ cho mọi camera cổng
         self.speaker = None             # tts.Speaker hoặc None (gán từ ngoài)
+        self.check_ppe = True           # engine đặt False: camera cổng không có kết quả mũ / áo
 
     def reset(self):
         self._tracks.clear()
@@ -181,10 +202,12 @@ class GateMonitor:
         return done
 
     # ------------------------------------------------------------------
-    @staticmethod
-    def _timeout(p: dict) -> float:
+    def _needs_ppe(self) -> bool:
+        return bool(config.GATE_REQUIRE_PPE) and self.check_ppe
+
+    def _timeout(self, p: dict) -> float:
         t = float(config.GATE_IDENTIFY_SECONDS)
-        if p["direction"] == "in" and config.GATE_REQUIRE_PPE:
+        if p["direction"] == "in" and self._needs_ppe():
             t = max(t, float(config.GATE_PPE_WAIT_SECONDS))
         return t
 
@@ -217,7 +240,7 @@ class GateMonitor:
                     self._system(f"{self.cam_name}: có người vào nhưng không nhận ra khuôn mặt")
                 return None
             elapsed = now - p["t"]
-            if (config.GATE_REQUIRE_PPE and not timed_out
+            if (self._needs_ppe() and not timed_out
                     and not (p["helmet_seen"] and p["vest_seen"])
                     and elapsed < float(config.GATE_PPE_WAIT_SECONDS)):
                 return None                     # chờ công nhân đội mũ / mặc áo
@@ -244,7 +267,7 @@ class GateMonitor:
         snap = self._save(p["crop"], "in", uid, ts)
         notes = []
         missing = []
-        if config.GATE_REQUIRE_PPE:
+        if self._needs_ppe():
             missing = [key for seen, key in ((p["helmet_seen"], "helmet"), (p["vest_seen"], "vest"))
                        if not seen]
             if missing:
@@ -254,8 +277,10 @@ class GateMonitor:
         ev = {"event_id": event_id, "direction": "in", "user_id": uid, "employee_code": code,
               "vest_code": None, "camera": self.cam_name, "face_score": round(p["score"], 3),
               "ts": ts, "snapshot_path": snap, "note": note,
-              "helmet": p["helmet_seen"], "vest": p["vest_seen"], "missing_ppe": missing}
-        self._say(checkin_speech(self._spoken_name(uid), missing))
+              "helmet": p["helmet_seen"], "vest": p["vest_seen"], "missing_ppe": missing,
+              **_shift_fields(p)}
+        name = self._spoken_name(uid)
+        self._say(checkin_speech(name, missing) if ev["attendance"] else visit_in_speech(name))
         if self.outbox is not None:
             self.outbox.put("gate_in", {
                 "user_id": uid, "at": aware(ts).isoformat(), "camera_code": self.camera_code,
@@ -276,8 +301,9 @@ class GateMonitor:
         ev = {"event_id": event_id, "direction": "out", "user_id": uid,
               "employee_code": self._code_of(uid), "vest_code": None, "camera": self.cam_name,
               "face_score": round(p["score"], 3) if p["face"] else None, "ts": ts,
-              "snapshot_path": snap, "note": None}
-        self._say(checkout_speech(self._spoken_name(uid)))
+              "snapshot_path": snap, "note": None, **_shift_fields(p)}
+        name = self._spoken_name(uid)
+        self._say(checkout_speech(name) if ev["attendance"] else visit_out_speech(name))
         if self.outbox is not None:
             self.outbox.put("gate_out", {"user_id": uid, "at": aware(ts).isoformat(),
                                          "local_snapshot": snap},

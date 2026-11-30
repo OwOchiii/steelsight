@@ -160,6 +160,12 @@ WHERE user_id = %(user_id)s AND check_out_at IS NULL AND check_in_at <= %(at)s::
 RETURNING id
 """
 
+# Ca hôm qua..ngày mai (đủ cho ca qua nửa đêm) để máy quét biết ai có ca, giờ chấm công vào / ra.
+SQL_REF_SHIFTS = """
+SELECT user_id, start_at, end_at FROM shift
+WHERE status <> 'CANCELLED' AND end_at > now() - interval '1 day' AND start_at < now() + interval '1 day'
+ORDER BY start_at
+"""
 SQL_REF_CAMERAS = ("SELECT c.camera_code, c.id, c.zone_id, z.name "
                    "FROM camera c JOIN zone z ON z.id = c.zone_id")
 _SQL_REF_GALLERY = """
@@ -192,6 +198,11 @@ def checkout_object(at_iso: str, check_in_id) -> str:
 SHIFT_EARLY = "60 minutes"  # vào sớm tối đa ngần này trước giờ bắt đầu ca vẫn gắn vào ca đó (BR-30)
 
 
+def _local(t):
+    """timestamptz -> giờ máy không múi giờ, so được với datetime.now()."""
+    return t.astimezone().replace(tzinfo=None) if getattr(t, "tzinfo", None) else t
+
+
 def is_transient_db_error(e: Exception) -> bool:
     try:
         import psycopg
@@ -206,10 +217,18 @@ class ErpReference:
 
     def __init__(self):
         self.cameras: Dict[str, dict] = {}       # camera_code -> {id, zone_id, zone_name}
+        self.shifts: Dict[int, list] = {}        # user_id -> [(bắt đầu, kết thúc)] giờ máy, không múi giờ
         self.loaded_at: float = 0.0
 
     def has_camera(self, code: str) -> bool:
         return code in self.cameras
+
+    def shifts_of(self, user_id) -> list:
+        """Ca (không huỷ) của người này từ hôm qua tới ngày mai, theo giờ bắt đầu."""
+        try:
+            return self.shifts.get(int(user_id), [])
+        except (TypeError, ValueError):
+            return []
 
 
 class ErpSync:
@@ -468,9 +487,33 @@ class ErpSync:
                 except Exception:
                     continue
         conn.commit()
+        shifts = self._shift_rows(conn)
         self.ref.cameras, self.ref.loaded_at = cams, time.time()
+        if shifts is not None:
+            self.ref.shifts = shifts
         if self.on_gallery:
             self.on_gallery(gallery)
+
+    def _shift_rows(self, conn) -> Optional[Dict[int, list]]:
+        """Ca theo người, giờ máy (như datetime.now() của máy quét). None = đọc lỗi -> giữ bản cũ."""
+        try:
+            with conn.cursor() as cur:
+                cur.execute(SQL_REF_SHIFTS)
+                rows = cur.fetchall()
+            conn.commit()
+        except Exception as e:
+            if is_transient_db_error(e):
+                raise
+            print(f"[ERP] không đọc được ca làm việc: {e}")
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            return None
+        shifts: Dict[int, list] = {}
+        for uid, start, end in rows:
+            shifts.setdefault(int(uid), []).append((_local(start), _local(end)))
+        return shifts
 
     def _gallery_rows(self, conn, cur):
         """Embedding READY kèm họ tên; vai trò chưa được GRANT full_name -> chỉ mã nhân viên."""

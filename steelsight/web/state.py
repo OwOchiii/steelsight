@@ -12,7 +12,7 @@ from steelsight.engine import Engine, EventBus
 from steelsight.erp.mapping import violation_rows
 from steelsight.people.faceid import FaceService
 from steelsight.gate.board import GateBoard
-from steelsight.gate.monitor import GateLine, GateMonitor, RepeatBook, checkin_speech, checkout_speech
+from steelsight.gate.monitor import GateLine, GateMonitor, RepeatBook, checkin_speech, checkout_speech, visit_in_speech, visit_out_speech
 from steelsight.gate.scanner import ScannerMonitor
 from steelsight.people.identity import ErpGallery, GalleryCache, LinkBook
 from steelsight.records.maintenance import Maintenance
@@ -150,7 +150,7 @@ class AppState:
             name = w["name"]
             # Lời chào kèm mọi kiểu nhắc PPE còn thiếu (vào thiếu mũ/áo vẫn đọc ngay, kể cả mất mạng).
             texts += [checkin_speech(name, m) for m in ((), ("helmet",), ("vest",), ("helmet", "vest"))]
-            texts.append(checkout_speech(name))
+            texts += [checkout_speech(name), visit_in_speech(name), visit_out_speech(name)]
             # Cảnh báo vi phạm có tên người được gợi ý, cho từng camera PPE.
             texts += [speech_text(k, z, name) for z in zones for k in kinds]
         if texts:
@@ -166,6 +166,7 @@ class AppState:
                                repeats=self._gate_repeats)
             s.code_of = self.gallery.code_of
             s.name_of = self.gallery.name_of
+            s.shifts_of = self.reference.shifts_of
             s.speaker = self.speaker
             return s
         if role != "gate":

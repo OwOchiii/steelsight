@@ -73,6 +73,12 @@ class CaptureWorker:
         self._stop.set()
         if self._thread:
             self._thread.join(timeout=3.0)
+            if self._thread.is_alive():
+                # Thread còn kẹt trong cap.read() / mở camera (driver webcam treo, MSMF). Gọi release()
+                # từ đây sẽ chờ chính lần đọc kẹt đó -> treo luôn việc xoá / đổi camera và khởi động lại
+                # engine. Bỏ lại thread (daemon): nó tự release khi lần đọc trả về (cuối _run).
+                print(f"[Capture] nguồn {self.source!r} không phản hồi, bỏ qua giải phóng camera")
+                return
         if self._cap:
             self._cap.release()
             self._cap = None

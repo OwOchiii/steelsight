@@ -1,4 +1,4 @@
-@echo off
+echo off
 rem SteelSight-AI (DEMO) — chay APP DESKTOP (cua so native, KHONG qua trinh duyet)
 cd /d "%~dp0"
 rem Chua co moi truong (vd vua copy demo sang may khac) -> tu cai dat truoc.

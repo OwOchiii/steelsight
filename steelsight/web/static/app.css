@@ -264,6 +264,7 @@ b { font-variant-numeric: tabular-nums; }
 
 /* ---------- quản lý camera ---------- */
 .cam-manage-list { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 14px; }
+.cam-save-row { display: flex; justify-content: flex-end; margin: -8px 0 14px; }
 .cam-row {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   background: var(--card-2); border: 1px solid var(--border); border-radius: 10px;

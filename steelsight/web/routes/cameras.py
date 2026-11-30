@@ -110,18 +110,27 @@ def api_cameras_list():
 
 @router.post("/api/cameras/config")
 async def api_cameras_config(body: dict):
-    """Sửa vai trò / mã ERP / vạch cổng của 1 camera có sẵn: {id, role?, code?, gate_line?}."""
-    key = str(body.get("id") or "")
+    """Sửa vai trò / mã ERP / vạch cổng của camera có sẵn, lưu MỘT lần (engine khởi động lại một lần):
+      - {id, role?, code?, gate_line?}           -> 1 camera
+      - {"cameras": [{id, role?, code?}, ...]}   -> nhiều camera (nút "Lưu camera" ở Cài đặt)
+    """
+    changes = body["cameras"] if isinstance(body.get("cameras"), list) else [body]
     cams = [dict(c) for c in state.cameras]
-    hit = next((c for c in cams if _camera_key(c) == key), None)
-    if hit is None:
-        return JSONResponse({"ok": False, "error": "Không tìm thấy camera."}, status_code=404)
-    if body.get("gate_line") is not None and GateLine.from_config(body["gate_line"]) is None:
-        return JSONResponse({"ok": False, "error": "Vạch cổng không hợp lệ (cần a, b, inside "
-                             "khác nhau, toạ độ 0..1)."}, status_code=400)
-    _erp_fields(hit, body)
+    hits = []
+    for change in changes:
+        key = str((change or {}).get("id") or "")
+        hit = next((c for c in cams if _camera_key(c) == key), None)
+        if hit is None:
+            return JSONResponse({"ok": False, "error": f"Không tìm thấy camera {key}."}, status_code=404)
+        if change.get("gate_line") is not None and GateLine.from_config(change["gate_line"]) is None:
+            return JSONResponse({"ok": False, "error": "Vạch cổng không hợp lệ (cần a, b, inside "
+                                 "khác nhau, toạ độ 0..1)."}, status_code=400)
+        hits.append((hit, change))
+    for hit, change in hits:
+        _erp_fields(hit, change)
     await asyncio.to_thread(state.set_cameras, cams)
-    return {"ok": True, "camera": _public_camera(hit)}
+    public = [_public_camera(hit) for hit, _ in hits]
+    return {"ok": True, "camera": public[0] if public else None, "cameras": public}
 
 
 @router.get("/api/cameras/{cam_index}/frame")

@@ -399,8 +399,6 @@ function fillSettings() {
   // Đồng bộ ERP
   $("sw-erp").checked = !!st.erp_sync_enabled;
   $("site-tz").value = st.site_time_zone || "";
-  $("sw-gate-ppe").checked = !!st.gate_require_ppe;
-  $("gate-ppe-wait").value = st.gate_ppe_wait_seconds ?? 5;
   $("scanner-identify-sec").value = st.scanner_identify_seconds ?? 3;
   $("scanner-toggle-sec").value = st.scanner_toggle_seconds ?? 300;
   updateErpChip(snapshot.erp || {});
@@ -560,8 +558,6 @@ async function saveSettings() {
     // Đồng bộ ERP (bí mật chỉ đặt trong .env)
     erp_sync_enabled: $("sw-erp").checked,
     site_time_zone: $("site-tz").value.trim() || "Asia/Ho_Chi_Minh",
-    gate_require_ppe: $("sw-gate-ppe").checked,
-    gate_ppe_wait_seconds: Math.min(30, Math.max(1, +$("gate-ppe-wait").value || 5)),
     scanner_identify_seconds: Math.min(15, Math.max(0, +$("scanner-identify-sec").value || 0)),
     scanner_toggle_seconds: Math.min(14400, Math.max(5, +$("scanner-toggle-sec").value || 300)),
     alarm_sound: $("sw-alarm").checked,
@@ -735,13 +731,12 @@ async function loadCameraList() {
     <div class="cam-row" style="flex-wrap:wrap">
       <div style="flex:1;min-width:220px"><b>${esc(c.name || "Camera")}</b><small class="muted">${esc(c.source)}</small>
         <div class="cam-erp">
-          <select class="select sm" data-role="${key}">
+          <select class="select sm" data-role="${key}" data-was="${esc(c.role || "zone")}">
             <option value="zone" ${gate || scanner ? "" : "selected"}>Khu vực</option>
-            <option value="gate" ${gate ? "selected" : ""}>Cổng (vạch vào/ra)</option>
             <option value="scanner" ${scanner ? "selected" : ""}>Máy quét khuôn mặt</option>
+            ${gate ? `<option value="gate" selected>Cổng (vạch vào/ra, cũ)</option>` : ""}
           </select>
-          <input data-code="${key}" value="${esc(c.code || "")}" placeholder="Mã ERP, vd CAM-B2">
-          <button class="btn btn-ghost btn-sm" data-save="${key}">Lưu</button>
+          <input data-code="${key}" data-was="${esc(c.code || "")}" value="${esc(c.code || "")}" placeholder="Mã ERP, vd CAM-B2">
           ${gate ? `<button class="btn btn-primary btn-sm" data-line="${i}">Vạch cổng</button>` : ""}
           <small class="muted">${known}${lineTxt ? " · " + lineTxt : ""}</small>
         </div>
@@ -750,17 +745,10 @@ async function loadCameraList() {
     </div>`;
   }).join("")
     : `<p class="muted">Chưa có camera nào. Thêm bên dưới.</p>`;
-  $("cam-list").querySelectorAll("button[data-save]").forEach((b) =>
-    b.addEventListener("click", async () => {
-      const key = b.dataset.save;
-      const role = $("cam-list").querySelector(`select[data-role="${CSS.escape(key)}"]`).value;
-      const code = $("cam-list").querySelector(`input[data-code="${CSS.escape(key)}"]`).value.trim();
-      const r = await (await fetch("/api/cameras/config", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: key, role, code }) })).json();
-      toast(r.ok ? "Đã lưu camera — engine khởi động lại." : (r.error || "Lỗi lưu camera."), r.ok ? "ok" : "danger");
-      camsBuilt = "";
-      loadCameraList();
-    }));
+  $("cam-save").hidden = !cams.length;
+  $("cam-list").querySelectorAll("select[data-role], input[data-code]").forEach((el) =>
+    el.addEventListener(el.tagName === "SELECT" ? "change" : "input", updateCamSave));
+  updateCamSave();
   $("cam-list").querySelectorAll("button[data-line]").forEach((b) =>
     b.addEventListener("click", () => openGateModal(camList[+b.dataset.line], +b.dataset.line)));
   $("cam-list").querySelectorAll("button[data-key]").forEach((b) =>
@@ -779,6 +767,40 @@ async function loadCameraList() {
         b.textContent = "Xoá";
       }
     }));
+}
+
+// Loại / mã ERP đã sửa mà chưa lưu, của mọi camera trong danh sách.
+function camChanges() {
+  return [...$("cam-list").querySelectorAll("select[data-role]")].map((sel) => {
+    const key = sel.dataset.role;
+    const input = $("cam-list").querySelector(`input[data-code="${CSS.escape(key)}"]`);
+    const code = input.value.trim();
+    return sel.value !== sel.dataset.was || code !== input.dataset.was ? { id: key, role: sel.value, code } : null;
+  }).filter(Boolean);
+}
+
+function updateCamSave() {
+  const n = camChanges().length;
+  const b = $("cam-save");
+  b.disabled = !n;
+  b.textContent = n ? `Lưu camera (${n} thay đổi)` : "Lưu camera";
+}
+
+// Một nút lưu cho cả danh sách: lưu mọi thay đổi cùng lúc, engine chỉ khởi động lại một lần.
+async function saveCameraChanges() {
+  const cameras = camChanges();
+  if (!cameras.length) return;
+  const b = $("cam-save");
+  b.disabled = true;
+  b.textContent = "Đang lưu…";
+  try {
+    await postJSON("/api/cameras/config", { cameras });
+    toast(`Đã lưu ${cameras.length} camera — engine khởi động lại.`, "ok");
+    camsBuilt = "";
+  } catch (e) {
+    toast("Không lưu được camera: " + e.message, "danger");
+  }
+  loadCameraList();
 }
 
 // POST JSON và luôn trả lỗi đọc được: mạng hỏng, phiên hết hạn (401), lỗi máy chủ.
@@ -819,6 +841,8 @@ async function nvrChannels(spec) {
   camStatus("Đang dò các kênh của đầu ghi… (5–15 giây)");
   return (await postJSON("/api/nvr/channels", spec)).cameras || [];
 }
+
+$("cam-save").addEventListener("click", saveCameraChanges);
 
 $("cam-test").addEventListener("click", async () => {
   const spec = camSpecFromForm();

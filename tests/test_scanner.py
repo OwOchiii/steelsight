@@ -126,4 +126,106 @@ def test_kiosk_speaks_name_on_check_in_and_check_out(kiosk, cfg):
     stand(k, 0.0, 4.0)
     log[-1]["ts"] = log[-1]["ts"] - timedelta(seconds=60)
     stand(k, 100.0, 1.0, pid=2)
-    assert said == ["Xin chào Trần Thị Bảy, đã chấm công vào.", "Tạm biệt Trần Thị Bảy, đã chấm công ra."]
+    # Không có ca hôm nay: chỉ là lượt vào / ra, không nói "chấm công".
+    assert said == ["Xin chào Trần Thị Bảy.", "Tạm biệt Trần Thị Bảy."]
+
+
+class FakeBus:
+    def __init__(self):
+        self.events = []
+
+    def push(self, kind, payload):
+        self.events.append((kind, payload))
+
+
+def test_a_too_soon_rescan_tells_the_gate_screen_what_was_recorded_and_when_to_scan_again(kiosk):
+    k, log, out = kiosk
+    k.bus = bus = FakeBus()
+    k.name_of = lambda wid: {"7": "Trần Thị Bảy"}.get(wid)
+    stand(k, 0.0, 1.0, pid=1)                                 # vào
+    last = datetime.now().replace(second=30, microsecond=0) - timedelta(minutes=2)
+    log[-1]["ts"] = last
+    assert stand(k, 100.0, 1.0, pid=2) == []                  # quét lại sau 2 phút -> bỏ qua
+    rescans = [p for kind, p in bus.events if kind == "gate_rescan"]
+    assert len(rescans) == 1                                  # một lần cho mỗi lượt đứng, không lặp từng frame
+    again = (last + timedelta(minutes=5, seconds=30)).replace(second=0)   # 5 phút sau, làm tròn lên phút
+    assert rescans[0] == {"camera": "Kiosk", "user_id": 7, "name": "Trần Thị Bảy", "reason": "cooldown",
+                          "last_direction": "in", "last_time": f"{last:%H:%M}",
+                          "next_direction": "out", "again_time": f"{again:%H:%M}",
+                          "shift_start": None, "shift_end": None}
+
+    log.append({"user_id": 7, "direction": "out", "ts": datetime.now() - timedelta(minutes=1)})
+    stand(k, 200.0, 1.0, pid=3)                               # vừa ra -> quét lại để vào
+    last_rescan = [p for kind, p in bus.events if kind == "gate_rescan"][-1]
+    assert (last_rescan["last_direction"], last_rescan["next_direction"]) == ("out", "in")
+
+
+# ---------------------------------------------------------------- ca làm việc
+def with_shift(k, start, end):
+    k.shifts_of = lambda uid: [(start, end)] if uid == 7 else []
+
+
+def test_in_the_check_in_window_it_is_chấm_công_vào_with_the_shift(kiosk, cfg):
+    cfg(SHIFT_CHECKIN_EARLY_MINUTES=60.0, SHIFT_CHECKIN_LATE_MINUTES=5.0)
+    k, log, out = kiosk
+    said = []
+    k.speaker = type("S", (), {"say": lambda self, t: said.append(t)})()
+    k.name_of = lambda wid: {"7": "Bảy"}.get(wid)
+    now = datetime.now()
+    with_shift(k, now + timedelta(minutes=50), now + timedelta(hours=5))      # vào sớm 50 phút
+    evs = stand(k, 0.0, 1.0)
+    assert [e["direction"] for e in evs] == ["in"] and evs[0]["attendance"] is True
+    assert evs[0]["shift_start"] == f"{now + timedelta(minutes=50):%H:%M}"
+    assert said == ["Xin chào Bảy, đã chấm công vào."]
+
+
+def test_outside_the_window_it_is_a_plain_in(kiosk, cfg):
+    cfg(SHIFT_CHECKIN_EARLY_MINUTES=60.0, SHIFT_CHECKIN_LATE_MINUTES=5.0)
+    k, log, out = kiosk
+    now = datetime.now()
+    with_shift(k, now - timedelta(minutes=10), now + timedelta(hours=4))      # trễ 10 phút
+    evs = stand(k, 0.0, 1.0)
+    assert [e["direction"] for e in evs] == ["in"] and evs[0]["attendance"] is False
+    assert out.items[0][0] == "gate_in"                                          # vẫn gửi ERP
+    with_shift(k, now + timedelta(minutes=70), now + timedelta(hours=6))      # sớm hơn 60 phút
+    log.clear()
+    evs = stand(k, 100.0, 1.0, pid=2)
+    assert evs[0]["attendance"] is False
+
+
+def test_rescans_before_the_shift_ends_are_ignored_then_it_checks_out(kiosk, cfg):
+    cfg(SHIFT_CHECKIN_EARLY_MINUTES=60.0, SHIFT_CHECKIN_LATE_MINUTES=5.0, SCANNER_TOGGLE_SECONDS=60.0)
+    k, log, out = kiosk
+    k.bus = bus = FakeBus()
+    now = datetime.now()
+    start, end = now - timedelta(hours=3), now + timedelta(hours=1)
+    with_shift(k, start, end)
+    log.append({"user_id": 7, "direction": "in", "ts": start - timedelta(minutes=10)})   # đã chấm công vào
+
+    assert stand(k, 0.0, 1.0, pid=1) == []                    # 3 giờ sau, quá cooldown, nhưng chưa hết ca
+    wait = [p for kind, p in bus.events if kind == "gate_rescan"][-1]
+    assert wait["reason"] == "shift" and wait["again_time"] == f"{_up(end):%H:%M}"
+    assert (wait["shift_start"], wait["shift_end"]) == (f"{start:%H:%M}", f"{end:%H:%M}")
+
+    with_shift(k, start - timedelta(hours=1), now - timedelta(minutes=1))   # ca đã hết
+    log[-1]["ts"] = start - timedelta(hours=1, minutes=10)
+    evs = stand(k, 100.0, 1.0, pid=2)
+    assert [e["direction"] for e in evs] == ["out"] and evs[0]["attendance"] is True
+    assert out.items[-1][0] == "gate_out"
+
+
+def test_a_new_shift_window_checks_in_again_even_without_a_check_out(kiosk, cfg):
+    cfg(SHIFT_CHECKIN_EARLY_MINUTES=60.0, SHIFT_CHECKIN_LATE_MINUTES=5.0)
+    k, log, out = kiosk
+    now = datetime.now()
+    morning = (now - timedelta(hours=5), now - timedelta(minutes=50))
+    afternoon = (now + timedelta(minutes=20), now + timedelta(hours=4))
+    k.shifts_of = lambda uid: [morning, afternoon]
+    log.append({"user_id": 7, "direction": "in", "ts": morning[0] - timedelta(minutes=5)})   # quên chấm công ra
+    evs = stand(k, 0.0, 1.0)
+    assert [e["direction"] for e in evs] == ["in"] and evs[0]["shift_start"] == f"{afternoon[0]:%H:%M}"
+
+
+def _up(t):
+    whole = t.replace(second=0, microsecond=0)
+    return whole if whole == t else whole + timedelta(minutes=1)

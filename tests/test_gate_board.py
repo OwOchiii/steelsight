@@ -53,8 +53,8 @@ class FakeConn:
 
 
 ROWS = [
-    (1, 7, "Nguyễn Văn A", "W-007", "07:01:02", "11:30:00", False),
-    (2, 9, "Trần Thị B", "W-009", "07:15:40", None, False),
+    (1, 7, "Nguyễn Văn A", "W-007", "07:01:02", "11:30:00", False, 1763010600.0),
+    (2, 9, "Trần Thị B", "W-009", "07:15:40", None, False, 1762993540.0),
 ]
 
 
@@ -112,6 +112,7 @@ def test_rows_numbered_with_names(db_cfg):
     assert [(r["no"], r["name"], r["time_in"], r["time_out"]) for r in out["rows"]] == [
         (1, "Nguyễn Văn A", "07:01:02", "11:30:00"), (2, "Trần Thị B", "07:15:40", None)]
     # CR-01: no vest number on the gate screen and no ppe_vest / ppe_linking query.
+    assert [r["last_at"] for r in out["rows"]] == [1763010600.0, 1762993540.0]
     assert all("vest_code" not in r for r in out["rows"])
     from steelsight.gate import board
     assert "ppe_" not in board.SQL_TODAY

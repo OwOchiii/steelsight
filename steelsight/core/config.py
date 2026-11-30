@@ -209,6 +209,8 @@ GATE_REQUIRE_PPE = True            # vào cổng: chờ thấy ĐỦ mũ + áo t
 # Máy quét khuôn mặt (camera vai trò "scanner", không cần vạch): quét lần 1 = vào, lần sau = ra.
 SCANNER_IDENTIFY_SECONDS = 3.0     # giữ lượt quét đang chờ ít nhất ngần này giây trước khi bỏ
 SCANNER_TOGGLE_SECONDS = 300.0     # quét lại trong 5 phút (sau vào hoặc ra) -> bỏ qua; quá thì đổi vào <-> ra (BR-29)
+SHIFT_CHECKIN_EARLY_MINUTES = 60.0 # máy quét: chấm công vào ca từ ngần này phút TRƯỚC giờ bắt đầu ca (BR-30)
+SHIFT_CHECKIN_LATE_MINUTES = 5.0   # ... tới ngần này phút SAU giờ bắt đầu; ngoài khung chỉ ghi lượt VÀO thường
 GATE_PPE_WAIT_SECONDS = 5.0        # chờ tối đa ngần này (từ lúc qua vạch); hết giờ vẫn check-in,
                                    # ghi chú món thiếu vào check_in.note (giờ vào = lúc qua vạch)
 

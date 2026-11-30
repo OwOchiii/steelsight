@@ -29,6 +29,7 @@
   .gb-banner .det { font-size: 14px; color: var(--dim); margin-top: 2px; }
   .gb-banner.idle .msg { font-weight: 600; color: var(--dim); font-size: 18px; }
   .gb-banner.pending { border-color: var(--warn); background: rgba(245, 158, 11, .10); }
+  .gb-banner.wait { border-color: var(--warn); background: rgba(245, 158, 11, .18); }
   .gb-banner.ok { border-color: var(--ok); background: rgba(34, 197, 94, .12); }
   .gb-banner.fail { border-color: var(--danger); background: var(--danger-soft); }
 
@@ -104,10 +105,10 @@
   </header>
 
   <section class="gb-banner idle" id="banner">
-    <div class="ic" id="banner-ic">👋</div>
+    <div class="ic" id="banner-ic">👀</div>
     <img class="photo" id="banner-photo" alt="Ảnh vừa chụp" hidden>
     <div>
-      <div class="msg" id="banner-msg">Đi qua vạch cổng và nhìn vào camera để chấm công</div>
+      <div class="msg" id="banner-msg">Vui lòng nhìn vào camera</div>
       <div class="det" id="banner-det">Khi dòng của bạn hiện trong bảng, lượt vào / ra đã được lưu.</div>
     </div>
   </section>
@@ -228,8 +229,11 @@ function renderRows(data) {
       if (!firstLoad && seen.get(r.id) !== sig) fresh.add(r.id);
       seen.set(r.id, sig);
     }
-    // Mới nhất lên đầu: người vừa qua cổng thấy ngay dòng của mình.
-    body.innerHTML = [...data.rows].reverse().map((r) => {
+    // Thao tác gần nhất lên đầu (vào HOẶC ra): người vừa qua cổng thấy ngay dòng của mình,
+    // kể cả khi vừa chấm công ra trên một dòng vào từ sáng.
+    const last = (r) => r.last_at ?? 0;
+    const sorted = [...data.rows].sort((a, b) => (last(b) - last(a)) || (b.no - a.no));
+    body.innerHTML = sorted.map((r) => {
       const showCode = r.employee_code && r.employee_code !== r.name;
       const out = r.time_out
         ? `<td class="t out"><div class="cell">${thumb(r.photo_out, "Ảnh ra")}<div>${esc(r.time_out)}${
@@ -287,11 +291,12 @@ function showBanner(kind, icon, msg, det, photo) {
   $("banner-msg").textContent = msg;
   $("banner-det").textContent = det;
   clearTimeout(bannerTimer);
-  if (kind === "ok" || kind === "fail") bannerTimer = setTimeout(resetBanner, kind === "ok" ? 8000 : 20000);
+  const keep = { ok: 8000, fail: 20000, wait: 10000 }[kind];
+  if (keep) bannerTimer = setTimeout(resetBanner, keep);
 }
 
 function resetBanner() {
-  showBanner("idle", "👋", "Đi qua vạch cổng và nhìn vào camera để chấm công",
+  showBanner("idle", "👀", "Vui lòng nhìn vào camera",
     "Khi dòng của bạn hiện trong bảng, lượt vào / ra đã được lưu.");
 }
 
@@ -301,29 +306,49 @@ function nameOf(userId, fallback) {
 }
 
 function onGateEvent(e) {
+  // attendance = chấm công vào / ra một ca; không thì chỉ là lượt VÀO / RA (không có ca, ngoài giờ vào ca).
   pending = { userId: Number(e.user_id), dir: e.direction, time: e.time,
-              code: e.employee_code || String(e.user_id), at: Date.now(), photo: e.snapshot_url };
-  const verb = pending.dir === "in" ? "VÀO" : "RA";
+              code: e.employee_code || String(e.user_id), at: Date.now(), photo: e.snapshot_url,
+              attendance: e.attendance !== false, shift: e.shift_start ? `${e.shift_start}–${e.shift_end}` : "" };
+  const verb = (pending.attendance ? "CHẤM CÔNG " : "") + (pending.dir === "in" ? "VÀO" : "RA");
   showBanner("pending", "⏳", `${nameOf(pending.userId, pending.code)} — ${verb} lúc ${pending.time}`,
     "Đã nhận diện. Đang lưu vào hệ thống…", pending.photo);
   setTimeout(load, 1500);
   setTimeout(load, 4000);
 }
 
+// Quét lại khi chưa được: chưa hết ca (chấm công ra từ giờ hết ca) hoặc chống quét lặp (đợi vài phút).
+function onRescan(e) {
+  const name = nameOf(Number(e.user_id), e.name || String(e.user_id));
+  if (e.reason === "shift") {
+    const shift = e.shift_start ? ` (${e.shift_start}–${e.shift_end})` : "";
+    showBanner("wait", "⏱️", `${name} đã chấm công VÀO lúc ${e.last_time}`,
+      `Chưa hết ca${shift}. Chấm công ra từ ${e.again_time}.`);
+    return;
+  }
+  const did = e.last_direction === "out" ? "RA" : "VÀO";
+  const next = e.next_direction === "out" ? "ra" : "vào";
+  showBanner("wait", "⏱️", `${name} đã quét ${did} lúc ${e.last_time}`,
+    `Quét lại từ ${e.again_time} để ${next}.`);
+}
+
 function checkPending() {
   if (!pending) return;
   const field = pending.dir === "in" ? "time_in" : "time_out";
   const hit = rows.find((r) => r.user_id === pending.userId && r[field] === pending.time);
-  const verb = pending.dir === "in" ? "Vào" : "Ra";
+  const verb = (pending.attendance ? "Chấm công " : "") + (pending.dir === "in" ? "vào" : "ra");
   const name = nameOf(pending.userId, pending.code);
+  const shift = pending.shift ? ` ca ${pending.shift}` : "";
+  const sub = pending.attendance
+    ? (pending.dir === "in" ? `Đã chấm công vào${shift}. Chúc làm việc an toàn!` : `Đã chấm công ra${shift}. Hẹn gặp lại!`)
+    : (pending.dir === "in" ? "Đã ghi lượt vào công trường." : "Đã ghi lượt ra. Hẹn gặp lại!");
   if (hit) {
-    showBanner("ok", "✅", `${name} — ${verb} thành công lúc ${pending.time}`,
-      pending.dir === "in" ? "Đã chấm công vào. Chúc làm việc an toàn!" : "Đã chấm công ra. Hẹn gặp lại!",
-      pending.photo);
+    showBanner("ok", "✅", `${name} — ${verb} lúc ${pending.time}`, sub, pending.photo);
     pending = null;
   } else if (Date.now() - pending.at > SAVE_TIMEOUT_MS) {
     showBanner("fail", "⚠️", `${name} — ${verb} lúc ${pending.time} CHƯA lưu được`,
-      "Lượt này đang chờ gửi lên ERP. Nếu mất mạng lâu, báo quản lý để chấm công tay.", pending.photo);
+      pending.attendance ? "Lượt này đang chờ gửi lên ERP. Nếu mất mạng lâu, báo quản lý để chấm công tay."
+                         : "Lượt này đang chờ gửi lên ERP.", pending.photo);
     pending = null;
   }
 }
@@ -334,14 +359,15 @@ function connectWs() {
     let msg;
     try { msg = JSON.parse(m.data); } catch (_) { return; }
     for (const e of msg.events || []) {
-      if (e.kind !== "gate") continue;
+      if (e.kind !== "gate" && e.kind !== "gate_rescan") continue;
       if (camIndex != null && e.camera && camSig) {
         // Chỉ báo lượt của camera cổng đang hiển thị (nhiều cổng -> mỗi màn hình một cổng).
         const cams = JSON.parse(camSig);
         const cur = cams.find((c) => c.index === camIndex);
         if (cur && cams.length > 1 && cur.name !== e.camera) continue;
       }
-      onGateEvent(e);
+      if (e.kind === "gate_rescan") onRescan(e);
+      else onGateEvent(e);
     }
   };
   ws.onclose = () => setTimeout(connectWs, 3000);

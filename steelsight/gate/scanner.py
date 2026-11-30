@@ -1,15 +1,20 @@
 """
 Máy quét khuôn mặt (kiosk) — camera vai trò "scanner". KHÔNG cần vạch cổng.
 
-Công nhân đứng trước camera, khuôn mặt được xác nhận (FACE_CONFIRM_HITS lần khớp, BR-28) -> (BR-29)
-  - lượt cuối HÔM NAY của người đó là "ra" hoặc chưa có -> CHECK-IN
-    (khi GATE_REQUIRE_PPE: chờ thấy đủ mũ + áo tối đa GATE_PPE_WAIT_SECONDS, giống cổng);
-  - lượt cuối hôm nay là "vào" và đã qua SCANNER_TOGGLE_SECONDS (5 phút) -> CHECK-OUT;
-  - vừa quét (vào hoặc ra) chưa đủ SCANNER_TOGGLE_SECONDS -> bỏ qua, màn hình báo giờ được quét lại.
+Khuôn mặt được xác nhận (FACE_CONFIRM_HITS lần khớp, BR-28) -> quyết định theo CA của người đó hôm nay
+(nạp từ ERP, shifts_of) và nhật ký cổng cục bộ (gate_events):
+  - đang trong khung vào ca (SHIFT_CHECKIN_EARLY_MINUTES = 60 phút trước giờ bắt đầu tới
+    SHIFT_CHECKIN_LATE_MINUTES = 5 phút sau) -> CHẤM CÔNG VÀO ca đó;
+  - đã chấm công vào một ca: quét lại TRƯỚC giờ hết ca -> bỏ qua, màn hình cổng báo "chưa hết ca, chấm
+    công ra từ HH:MM"; từ giờ hết ca -> CHẤM CÔNG RA;
+  - không có ca / ngoài khung giờ vào ca -> lượt VÀO / RA thường (không nói "chấm công"), đảo vào <-> ra
+    như trước: quét lại chưa đủ SCANNER_TOGGLE_SECONDS -> bỏ qua, báo giờ được quét lại.
+Mọi lượt vẫn gửi ERP như cũ (lượt thường = lượt ra vào không gắn ca; ERP tự gắn ca theo giờ, BR-30).
+Engine tắt xét mũ / áo trên máy quét (check_ppe = False) nên chốt ngay khi nhận ra mặt. Mỗi track chỉ
+chốt MỘT lần (đứng lì trước máy không bị đảo vào/ra liên tục).
 
-Trạng thái vào/ra đọc từ nhật ký cổng cục bộ (gate_events) — chung với camera cổng có vạch,
-nên dùng lẫn kiosk + cổng vẫn đúng và sống qua lần khởi động lại. Mỗi track chỉ chốt MỘT lần
-(đứng lì trước máy không bị đảo vào/ra liên tục).
+Đã chấm công vào ca nào được suy ra từ giờ lượt VÀO cuối cùng: nằm trong khung vào ca của ca nào thì là
+ca đó — không cần thêm cột vào nhật ký cổng.
 """
 from datetime import datetime, timedelta
 from typing import Callable, Dict, List, Optional, Tuple
@@ -26,6 +31,7 @@ class ScannerMonitor(GateMonitor):
         super().__init__(cam_index, cam_name, camera_code, None, links, outbox=outbox, bus=bus,
                          local_log=local_log, snapshot_dir=snapshot_dir, repeats=repeats)
         self.last_event = last_event        # uid -> lượt cuối hôm nay {"direction", "ts"} | None
+        self.shifts_of: Callable[[int], list] = lambda uid: []   # uid -> [(bắt đầu, kết thúc)] giờ máy
 
     # ------------------------------------------------------------------
     def process(self, tracked: List[Tuple[BBox, int]], identities: Dict[int, dict],
@@ -66,32 +72,70 @@ class ScannerMonitor(GateMonitor):
         return done
 
     # ------------------------------------------------------------------
-    @staticmethod
-    def _wait(p: dict) -> float:
+    def _wait(self, p: dict) -> float:
         t = float(config.SCANNER_IDENTIFY_SECONDS)
-        if config.GATE_REQUIRE_PPE:
+        if self._needs_ppe():
             t = max(t, float(config.GATE_PPE_WAIT_SECONDS))
         return t
 
-    def direction_for(self, uid: int, now_dt: Optional[datetime] = None) -> Tuple[Optional[str], Optional[datetime]]:
-        """("in"|"out"|None, giờ lượt cuối). None = vừa quét, chưa đủ SCANNER_TOGGLE_SECONDS."""
-        now_dt = now_dt or datetime.now()
+    def _last_scan(self, uid: int) -> Tuple[Optional[str], Optional[datetime]]:
+        """(chiều, giờ) lượt cuối hôm nay của người này; (None, None) khi chưa có."""
         last = None
         try:
             last = self.last_event(uid)
         except Exception as e:
             print(f"[Scanner] đọc nhật ký cổng lỗi: {e}")
         if not last:
-            return "in", None
+            return None, None
         ts = last.get("ts")
         if isinstance(ts, str):
             try:
                 ts = datetime.fromisoformat(ts)
             except ValueError:
                 ts = None
-        if ts is not None and (now_dt - ts).total_seconds() < float(config.SCANNER_TOGGLE_SECONDS):
-            return None, ts
-        return ("out" if last.get("direction") == "in" else "in"), ts
+        return last.get("direction"), ts
+
+    # ------------------------------------------------------------------ quyết định vào / ra
+    def _window_shift(self, uid: int, t: datetime):
+        """Ca mà giờ t nằm trong khung chấm công vào (60 phút trước .. 5 phút sau giờ bắt đầu)."""
+        early = timedelta(minutes=float(config.SHIFT_CHECKIN_EARLY_MINUTES))
+        late = timedelta(minutes=float(config.SHIFT_CHECKIN_LATE_MINUTES))
+        try:
+            shifts = list(self.shifts_of(uid) or [])
+        except Exception as e:
+            print(f"[Scanner] đọc ca làm việc lỗi: {e}")
+            shifts = []
+        for start, end in shifts:
+            if start - early <= t <= start + late and t < end:
+                return (start, end)
+        return None
+
+    def decide(self, uid: int, now_dt: Optional[datetime] = None) -> dict:
+        """{"action": "in"|"out", "shift": (bắt đầu, kết thúc)|None} hoặc
+        {"action": "wait", "reason": "shift"|"cooldown", "last_direction", "last_ts", "until", "shift"}."""
+        now_dt = now_dt or datetime.now()
+        last_dir, last_ts = self._last_scan(uid)
+        open_shift = self._window_shift(uid, now_dt)
+        too_soon = last_ts is not None and \
+            (now_dt - last_ts).total_seconds() < float(config.SCANNER_TOGGLE_SECONDS)
+        cooldown = {"action": "wait", "reason": "cooldown", "last_direction": last_dir or "in",
+                    "last_ts": last_ts, "shift": None,
+                    "until": (last_ts or now_dt) + timedelta(seconds=float(config.SCANNER_TOGGLE_SECONDS))}
+
+        if last_dir == "in":
+            current = self._window_shift(uid, last_ts) if last_ts else None   # ca đã chấm công vào
+            if open_shift and open_shift != current:
+                return {"action": "in", "shift": open_shift}       # sang ca mới (vd ca chiều)
+            if current:
+                if now_dt < current[1]:
+                    return {"action": "wait", "reason": "shift", "last_direction": "in",
+                            "last_ts": last_ts, "until": current[1], "shift": current}
+                return {"action": "out", "shift": current}
+            return cooldown if too_soon else {"action": "out", "shift": None}
+
+        if too_soon:
+            return cooldown
+        return {"action": "in", "shift": open_shift}
 
     def _try_commit(self, pid: int, p: dict, now: float, timed_out: bool) -> Optional[dict]:
         if not p["face"]:
@@ -100,23 +144,44 @@ class ScannerMonitor(GateMonitor):
             return None
         uid = int(p["face"])
         if p["direction"] is None:
-            p["direction"], p["last_ts"] = self.direction_for(uid, p["ts"])
-            if p["direction"] is None:
+            plan = self.decide(uid, p["ts"])
+            if plan["action"] == "wait":
                 self._finish(pid)
-                last = p.get("last_ts") or p["ts"]
-                again = last + timedelta(seconds=float(config.SCANNER_TOGGLE_SECONDS))
-                self._system(f"{self.cam_name}: {self._display(uid)} đã quét lúc {last:%H:%M} — "
-                             f"có thể quét lại từ {again:%H:%M} để đổi vào/ra")
+                self._not_yet(uid, plan)
                 return None
+            p["direction"], p["shift"] = plan["action"], plan["shift"]
+            p["attendance"] = plan["shift"] is not None
         elapsed = now - p["t"]
         if p["direction"] == "in" and not timed_out:
-            if (config.GATE_REQUIRE_PPE and not (p["helmet_seen"] and p["vest_seen"])
+            if (self._needs_ppe() and not (p["helmet_seen"] and p["vest_seen"])
                     and elapsed < float(config.GATE_PPE_WAIT_SECONDS)):
                 return None                  # chờ đội mũ / mặc áo
         self._finish(pid)
         if p["direction"] == "in":
             return self._commit_in(uid, p, now)
         return self._commit_out(uid, p, now)
+
+    def _not_yet(self, uid: int, plan: dict):
+        """Quét lại khi chưa được: báo lượt trước và giờ được quét lại (bảng điều khiển + màn hình cổng)."""
+        last = plan["last_ts"] or datetime.now()
+        again = _minute_up(plan["until"])
+        name = self._display(uid)
+        last_dir = plan["last_direction"] if plan["last_direction"] in ("in", "out") else "in"
+        shift = plan["shift"]
+        if plan["reason"] == "shift":
+            self._system(f"{self.cam_name}: {name} đã chấm công vào lúc {last:%H:%M} — chưa hết ca, "
+                         f"chấm công ra từ {again:%H:%M}")
+        else:
+            self._system(f"{self.cam_name}: {name} đã quét lúc {last:%H:%M} — "
+                         f"có thể quét lại từ {again:%H:%M} để đổi vào/ra")
+        if self.bus is None:
+            return
+        self.bus.push("gate_rescan", {
+            "camera": self.cam_name, "user_id": uid, "name": name, "reason": plan["reason"],
+            "last_direction": last_dir, "last_time": f"{last:%H:%M}",
+            "next_direction": "out" if last_dir == "in" else "in", "again_time": f"{again:%H:%M}",
+            "shift_start": f"{shift[0]:%H:%M}" if shift else None,
+            "shift_end": f"{shift[1]:%H:%M}" if shift else None})
 
     def _finish(self, pid: int):
         self._pending.pop(pid, None)
@@ -126,3 +191,9 @@ class ScannerMonitor(GateMonitor):
 
     def _display(self, uid: int) -> str:
         return self._spoken_name(uid)
+
+
+def _minute_up(t: datetime) -> datetime:
+    """Làm tròn LÊN phút: giờ hiện "quét lại từ HH:MM" không bao giờ sớm hơn giờ thật."""
+    whole = t.replace(second=0, microsecond=0)
+    return whole if whole == t else whole + timedelta(minutes=1)

@@ -1,4 +1,6 @@
 """ErpSync handlers against a scripted fake connection (no database needed)."""
+from datetime import datetime
+
 import psycopg
 import pytest
 
@@ -173,9 +175,13 @@ def test_reference_refresh_loads_cameras_and_gallery_only(erp):
             return ([("CAM-GATE", 1, 3, "Cổng chính")], 1)
         if sql == sync.SQL_REF_GALLERY:
             return ([(7, "W007", "Trần Văn Bảy", "[" + ",".join(["0.1"] * 512) + "]")], 1)
+        if sql == sync.SQL_REF_SHIFTS:
+            return ([(7, datetime(2026, 11, 30, 7, 0), datetime(2026, 11, 30, 11, 30))], 1)
         return pytest.fail(f"unexpected query: {sql}")
     conn = FakeConn(script)
     erp.refresh_reference(conn)
+    assert erp.ref.shifts_of(7) == [(datetime(2026, 11, 30, 7, 0), datetime(2026, 11, 30, 11, 30))]
+    assert erp.ref.shifts_of(8) == []
     assert erp.ref.has_camera("CAM-GATE")
     assert erp.ref.cameras["CAM-GATE"]["zone_name"] == "Cổng chính"
     assert got["gallery"][0][:3] == (7, "W007", "Trần Văn Bảy") and len(got["gallery"][0][3]) == 512

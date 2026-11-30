@@ -23,7 +23,8 @@ _SQL = """
 SELECT c.id, c.user_id, {name} AS full_name, u.employee_code,
        to_char(c.check_in_at  AT TIME ZONE %(tz)s, 'HH24:MI:SS') AS time_in,
        to_char(c.check_out_at AT TIME ZONE %(tz)s, 'HH24:MI:SS') AS time_out,
-       c.auto_closed
+       c.auto_closed,
+       extract(epoch FROM coalesce(c.check_out_at, c.check_in_at))::float8 AS last_at
 FROM check_in c JOIN app_user u ON u.id = c.user_id
 WHERE c.check_in_at  >= date_trunc('day', now() AT TIME ZONE %(tz)s) AT TIME ZONE %(tz)s
    OR c.check_out_at >= date_trunc('day', now() AT TIME ZONE %(tz)s) AT TIME ZONE %(tz)s
@@ -86,7 +87,7 @@ class GateBoard:
     # ------------------------------------------------------------------
     def today(self) -> dict:
         """{ok, day, tz, names, rows:[{no, user_id, name, employee_code, time_in, time_out,
-        auto_closed}], error}. Kết quả được giữ GATE_BOARD_REFRESH_SECONDS giây."""
+        auto_closed, last_at}], error}. last_at = epoch của thao tác gần nhất (ra, nếu chưa ra thì vào). Kết quả được giữ GATE_BOARD_REFRESH_SECONDS giây."""
         with self._lock:
             now = self._clock()
             if self._cache is not None and now - self._cache_at < float(config.GATE_BOARD_REFRESH_SECONDS):
@@ -118,10 +119,11 @@ class GateBoard:
             return {"ok": False, "tz": tz, "rows": [], "names": self._names_ok,
                     "error": f"Không đọc được Supabase: {str(e).strip()[:200]}"}
         rows = []
-        for i, (cid, uid, full_name, code, t_in, t_out, auto_closed) in enumerate(raw, start=1):
+        for i, (cid, uid, full_name, code, t_in, t_out, auto_closed, last_at) in enumerate(raw, start=1):
             rows.append({"no": i, "id": cid, "user_id": uid,
                          "name": full_name or code or str(uid), "employee_code": code,
-                         "time_in": t_in, "time_out": t_out, "auto_closed": bool(auto_closed)})
+                         "time_in": t_in, "time_out": t_out, "auto_closed": bool(auto_closed),
+                         "last_at": float(last_at) if last_at is not None else None})
         return {"ok": True, "day": day, "tz": tz, "rows": rows, "names": self._names_ok,
                 "error": "" if self._names_ok else
                 "CSDL chưa cho đọc họ tên (cần migration V13 của ERP) — đang hiện mã nhân viên."}

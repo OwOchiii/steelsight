@@ -73,6 +73,7 @@ def build(engine_db, cfg, cameras, face_on_ppe=True):
         eng._fps_t0[i], eng._fps_n[i], eng._fps[i] = 0.0, 0, 0.0
         g = gate_factory(i, cam)
         if g is not None:
+            g.check_ppe = False                    # as Engine.start(): the gate doesn't look at PPE
             eng._gates[i] = g
     return eng, face, out, sent, links
 
@@ -122,3 +123,25 @@ def test_ppe_camera_without_face_matching_reports_no_suggestion(engine, cfg):
     assert face.calls == [0] * n                   # face ran on the gate only
     v = sent[-1]
     assert v.worker_id is None and v.suggestion_similarity is None and v.identity_source == "none"
+
+
+def test_a_gate_camera_reports_no_violation_and_keeps_only_person_boxes(engine, cfg):
+    eng, face, out, sent, links = build(engine, cfg, CAMS)
+    drawn = []
+    eng._encoders[0] = type("Enc", (), {"submit": lambda self, frame, dets, *rest: drawn.append(dets)})()
+    frame = np.zeros((1000, 1000, 3), np.uint8)
+    for _ in range(5):
+        eng._process(0, frame, [person(300), Detection(1, "NoHelmet", 0.9, (270, 200, 330, 260)),
+                                Detection(3, "NoVest", 0.9, (260, 320, 340, 520))])
+    assert sent == [] and eng.storage.rows == []   # no violation from the gate, whatever YOLO saw
+    assert eng._stats[0]["violations"] == 0
+    assert drawn and all(d.cls_id == 4 for dets in drawn for d in dets)   # only the person box is drawn
+
+
+def test_the_gate_checks_in_without_waiting_for_a_helmet_or_vest(engine, cfg):
+    eng, face, out, sent, links = build(engine, cfg, CAMS)
+    cfg(GATE_REQUIRE_PPE=True, GATE_PPE_WAIT_SECONDS=30.0)
+    frame = np.zeros((1000, 1000, 3), np.uint8)
+    for x in range(200, 721, 20):                  # no helmet, no vest: still checked in at once
+        eng._process(0, frame, [person(x)])
+    assert out.items == ["gate_in"]

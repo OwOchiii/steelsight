@@ -181,13 +181,6 @@
       <span>Ngưỡng khớp khuôn mặt (cosine) <b id="face-match-val">45%</b></span>
       <input type="range" id="face-match-slider" min="30" max="75" value="45">
     </label>
-    <label class="row">
-      <span>Vào cổng: chờ thấy ĐỦ mũ + áo trước khi chấm công
-        <small class="muted">— hết giờ vẫn chấm công (giờ vào = lúc qua vạch), ghi chú món thiếu</small></span>
-      <input type="checkbox" id="sw-gate-ppe" class="switch">
-    </label>
-    <label class="row"><span>Thời gian chờ đội mũ / mặc áo (giây)</span>
-      <input type="number" id="gate-ppe-wait" min="1" max="30" step="1" value="5" class="num"></label>
     <h4 class="set-sub">Máy quét khuôn mặt</h4>
     <label class="row"><span>Sau khi nhận ra mặt, chờ đọc số áo tối đa (giây)</span>
       <input type="number" id="scanner-identify-sec" min="0" max="15" step="0.5" value="3" class="num"></label>
@@ -259,10 +252,11 @@
     <h3>Camera của bạn</h3>
     <p class="muted">Thêm camera IP của bạn bằng cách nhập thông tin đăng nhập, dán
       địa chỉ RTSP, hoặc chọn webcam. Có thể bấm “Kiểm tra” trước khi thêm.
-      Mỗi camera cần <b>mã camera ERP</b> (vd CAM-B2). Camera <b>Cổng</b> cần vẽ vạch cổng;
-      <b>Máy quét khuôn mặt</b> không cần vạch (quét lần 1 = vào, lần sau = ra).</p>
-    <p class="set-instant">Thêm, xoá và nút “Lưu” trên từng camera áp dụng ngay, không cần bấm “Lưu &amp; áp dụng”.</p>
+      Mỗi camera cần <b>mã camera ERP</b> (vd CAM-B2). <b>Khu vực</b>: kiểm tra mũ / áo và báo vi phạm.
+      <b>Máy quét khuôn mặt</b>: chỉ chấm công bằng khuôn mặt (quét lần 1 = vào, lần sau = ra), không báo vi phạm.</p>
+    <p class="set-instant">Thêm, xoá và nút “Lưu camera” áp dụng ngay, không cần bấm “Lưu &amp; áp dụng”.</p>
     <div id="cam-list" class="cam-manage-list"></div>
+    <div class="cam-save-row"><button class="btn btn-primary btn-sm" id="cam-save" disabled hidden>Lưu camera</button></div>
 
     <div class="cam-add">
       <label class="row"><span>Loại nguồn</span>

@@ -160,9 +160,10 @@ class Engine:
                     print(f"[Engine] cổng cam {i} lỗi cấu hình: {e}")
                     g = None
                 if g is not None:
+                    # Camera cổng / máy quét chỉ để chấm công: không xét mũ / áo (xem _process).
+                    g.check_ppe = False
                     self._gates[i] = g
-            # Camera cổng / máy quét: GateMonitor đọc MỘT câu mỗi lượt (tên + PPE còn thiếu), nên
-            # SafetyMonitor ở đây im lặng — cả loa máy chủ lẫn trình duyệt. Vi phạm vẫn được ghi.
+            # Camera cổng / máy quét không chạy SafetyMonitor (_process bỏ qua), nên im lặng ở đây.
             self._safety[i] = SafetyMonitor(cam.get("name", f"Camera {i + 1}"), i, self._cooldowns,
                                             self.speaker, quiet=i in self._gates)
         self._thread = threading.Thread(target=self._loop, daemon=True, name="steelsight-engine")
@@ -278,6 +279,11 @@ class Engine:
         if full is None:
             full, scale = frame, 1.0
         person_cls = self.detector.person_cls_id
+        gate = self._gates.get(i)
+        if gate is not None:
+            # Camera cổng / máy quét chỉ để chấm công bằng khuôn mặt: chỉ giữ box NGƯỜI của YOLO (để
+            # theo dõi + cắt mặt). Không vẽ mũ / áo, không xét vi phạm, không báo vi phạm từ camera này.
+            detections = [d for d in detections if d.cls_id == person_cls]
         person_bboxes = [d.bbox for d in detections if d.cls_id == person_cls]
         tracked = self._trackers[i].update(person_bboxes)  # [(bbox, id)]
 
@@ -287,7 +293,6 @@ class Engine:
 
         # Nhận diện khuôn mặt (worker thread riêng, không chặn vòng YOLO): camera cổng để chấm công,
         # camera PPE để GỢI Ý người vi phạm cho HSE (BR-47) — không bao giờ là quyết định.
-        gate = self._gates.get(i)
         identities = {}
         use_face = self.face is not None and tracked and (
             gate is not None or bool(config.FACE_ON_PPE_CAMERAS))
@@ -306,7 +311,8 @@ class Engine:
                 identities = {}
 
         # Luật an toàn (BR-40 .. BR-45): nhắc 1,5s, 10s không mũ / 3s không áo, cooldown 60s.
-        new_viols: List[Violation] = self._safety[i].process(
+        # Chỉ trên camera khu vực; camera cổng / máy quét không báo vi phạm.
+        new_viols: List[Violation] = [] if gate is not None else self._safety[i].process(
             tracked=tracked, ppe_by_pid=ppe_by_pid, person_violations=person_violations,
             identities=identities, frame_bgr=frame,
             evidence_saver=self.storage.save_evidence, now=now)
@@ -341,7 +347,7 @@ class Engine:
 
         # Video: thêm "thiếu áo" theo luật có/không có box Vest (SafetyMonitor), không chỉ box NoVest.
         draw_viols = person_violations
-        shown = self._safety[i].display if i in self._safety else {}
+        shown = self._safety[i].display if i in self._safety and gate is None else {}
         if shown:
             draw_viols = {pid: dict(v) for pid, v in person_violations.items()}
             for pid, types in shown.items():
