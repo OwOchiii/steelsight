@@ -1,11 +1,11 @@
 # AI usage log: SteelSight detection app
 
-How AI was used on the SteelSight detection app (the Windows desktop app that runs the cameras, YOLO and InsightFace, and writes to the ERP's Supabase database; it also used EasyOCR until 23 November). The full conversations are in the transcripts for [11 November](../transcript/11-11-2026.md), [12 November](../transcript/12-11-2026.md), [17 November](../transcript/17-11-2026.md), [21 November](../transcript/21-11-2026.md), [23 November](../transcript/23-11-2026.md) and [24 November](../transcript/24-11-2026.md). The 17, 21, 23 and 24 November sessions also changed the ERP; that work is logged in the ERP's `chatlog/ai-log.md`, copied here as `chatlog/ai-log.md`.
+How AI was used on the SteelSight detection app (the Windows desktop app that runs the cameras, YOLO and InsightFace, and writes to the ERP's Supabase database; it also used EasyOCR until 23 November). The full conversations are in the transcripts for [11 November](../transcript/11-11-2026.md), [12 November](../transcript/12-11-2026.md), [17 November](../transcript/17-11-2026.md), [21 November](../transcript/21-11-2026.md), [23 November](../transcript/23-11-2026.md), [24 November](../transcript/24-11-2026.md), [30 November](../transcript/30-11-2026.md) and [1 December](../transcript/1-12-2026.md). The 17, 21, 23 and 24 November sessions, the first 30 November session and the second 1 December session also changed the ERP; that work is logged in the ERP's `chatlog/ai-log.md`, copied here as `chatlog/ai-log.md`.
 
 | | |
 |---|---|
 | Tool | Claude Code (Opus 5.5) |
-| Dates | 2026-11-11 to 2026-11-25 |
+| Dates | 2026-11-11 to 2026-12-01 |
 | Branch | `refactor/python-packages` |
 
 Earlier detection sessions (4, 6, 7 and 9 November) aren't in this log. The 9 November work is in commits `57283ce` and `3ad38af`.
@@ -119,6 +119,37 @@ The session was opened in the ERP's folder. Only one test script in this app cha
 | 14:17 | A local version of the ERP | `docs/local-run.md` (copied to `docs/erp_docs/`) shows how to point this app at the local database with `STEELSIGHT_DB_URL` and the `CAM-01` code | None |
 | 20:20 | Today's logs | This update, and copies of the ERP's `transcript/25-11-2026.md` and `chatlog/ai-log.md` | Not committed |
 
+### 2026-11-30
+
+The session (09:06 to 17:54) was opened in the ERP's folder; this app's work ran from 11:55 to 17:14, between ERP requests that are in the ERP's log. The developer committed the work up to 14:40 in `4dd362a` at 15:31, and the camera names, zone alerts and Supabase freeze fix in `7ea4ceb` at 16:17.
+
+| Time | What the developer asked for | What was produced | Commit |
+|---|---|---|---|
+| 11:55 | The gate screen says "Vui lòng nhìn vào camera" when someone isn't recognised after 10 s | A per-person timer in the scanner, a `gate_prompt` event and an amber banner; 2 tests | Replaced at 12:02 |
+| 12:02 | Always show that text on the banner instead | The 10 s prompt removed; "Vui lòng nhìn vào camera" is the banner's resting text, and results still show for 8 s (20 s for a save error) | `4dd362a` |
+| 12:13 | Show the rescan protection on the gate screen: what was recorded and when to scan again | A `gate_rescan` event with the name, last action and time, next action and time to scan again; an amber banner for 10 s. The "scan again from" time is rounded up to the minute instead of down. A test | `4dd362a` |
+| 13:00 | The app doesn't get the test webcam | Windows lists the webcam but won't start its stream (`0xC00D3704`), even outside the app; probably another program holding it | None |
+| 13:05 | The webcam freezes a few seconds after starting | The webcam gave no frames at all, even outside the app, so the freeze couldn't be watched; a test plan once it works again | None |
+| 13:07 | Deleting the webcam from the list hangs | `CaptureWorker.stop()` called `release()` while the capture thread was stuck in `read()`, which waits forever on Windows; it now gives up after 3 s. `tests/test_capture_stop.py` | `4dd362a` |
+| 13:16 | The settings page shows no cameras | Nothing was deleted: the app wasn't running, and the page hides the failed request | None |
+| 13:21 | Another camera streams but doesn't render | Checked while the app ran without a log; it started working again by itself. Pointed out the `C@echo off` typo in `run.bat` | None |
+| 13:51 | No PPE detection on the face scanner (person boxes only, so gate cameras report no violations), one save button for cameras, and no gate type in the list | Scanner and gate cameras keep only person boxes, skip `SafetyMonitor` and check in without the PPE wait; its two settings removed. One **Lưu camera** button saves every change and restarts the engine once. The type list offers only zone and face scanner (an existing gate camera keeps its type). 2 tests in `test_engine_flow.py` | `4dd362a` |
+| 14:21 | "Chấm công" only for people with a shift; check-in from 60 min before to 5 min after the start; check-out only after the shift end | Three questions, then built from the answers: shifts read from Supabase (yesterday to tomorrow, refreshed every 5 min); a scan in the window checks in to that shift; a rescan before the shift end is ignored with "chấm công ra từ HH:MM"; anyone else gets plain VÀO / RA, still saved to the ERP. 4 scanner tests, speech, rescan and sync tests updated | `4dd362a` |
+| 15:36 | Edit each camera's name, and name notifications by zone | A name field per camera, saved with **Lưu camera**; each row shows its ERP zone. Violation alerts, the speaker and scanner messages use the camera's ERP zone, falling back to its name. `tests/test_camera_place.py` (3) | `7ea4ceb` |
+| 16:07 | Camera tiles freeze when Supabase is unreachable, while violations still count | The gate list held a lock while Supabase hung, so its requests used up the server's worker threads, which the tiles also need. `/stream/N/still` made async, one Supabase read at a time for the gate list, TCP keepalives on both connections. 3 tests in `test_gate_board.py`, `test_live_still.py` updated | `7ea4ceb` |
+| 17:08 | Heavy camera delay when the ERP isn't connected; a queue piling up | Not the queue: reading the outbox costs the same at any size, no network call runs on the frame path, and the sync thread pauses the app by at most 36 ms. Most likely the gate-list problem fixed at 16:07 | None |
+| 17:11 | FPS is normal but the delay is noticeable | Each camera tile shows the frame's age when encoded (**trễ**) and the frames read per second (**đọc**), to find where the delay is. `tests/test_frame_age.py` | Not committed |
+
+### 2026-12-01
+
+The sessions were opened in the ERP's folder. Only the second one (15:15 to 16:52) changed this app; the rest of the day is in the ERP's log.
+
+| Time | What the developer asked for | What was produced | Commit |
+|---|---|---|---|
+| 15:53 | How does a worker allowed to leave early check out, when this app only records a check-out after the shift end | Confirmed: `decide()` in `gate/scanner.py` (from `4dd362a`) refuses any check-out before the shift end, while SRS BR-29 allows one 5 minutes after the check-in. Only scanner cameras do this; gate-line cameras record any crossing. Explained what happens to a worker who leaves early with approved time off | None |
+| 15:59 | Make an exception for people who asked for time off, waiting or approved; the Admin decides whether it is paid | Before the shift end, the scanner checks out a person with a time off request for that shift and marks the event `early`; everyone else is still refused. `erp/sync.py` loads those shifts through the ERP's new `time_off_shift_ids()` (V33) every `TIME_OFF_REFRESH_SECONDS` (30 s), and at once after a refused scan. Gate screen texts for both cases. An ERP without V33 is noticed once and early check-outs stay refused. `ADR-124`. 6 new tests in `test_scanner.py` and `test_sync.py` | Not committed |
+| 21:39 | Today's logs | This update, and copies of the ERP's `transcript/1-12-2026.md` and `chatlog/ai-log.md` | Not committed |
+
 
 ### 2026-11-11
 
@@ -165,6 +196,20 @@ The session was opened in the ERP's folder. Only one test script in this app cha
 
 - Update this app to match the SRS, the same way as the ERP.
 - Claude's choices, reported: the ERP already works out the gate suggestion (CAM-01 within 30 s) when HSE reviews, so this app only sends face matches; the vest code and its tests, which were the developer's uncommitted work, were unhooked but not deleted; ADR-120 and ADR-122 got only a status line; the old Telegram and burst-alert settings in `data/settings.json` were checked and don't override the new defaults.
+
+### 2026-11-30
+
+- The gate screen always says "Vui lòng nhìn vào camera", instead of only after 10 s without recognition.
+- The face scanner and gate cameras run no PPE detection and report no violations; zone cameras do that.
+- One save button for every camera change; no gate type for new cameras.
+- From the questions at 14:22: a worker with a shift who scans outside the check-in window gets a plain VÀO, not refused; a rescan before the shift end records nothing; people with no shift are still saved to the ERP as visits.
+- Cameras can be renamed, and notifications are named by the ERP zone.
+- Claude's choices, reported: the "scan again from" time rounds up to the minute; an existing gate camera keeps its type and line button so saving doesn't change it; scanner check-ins skip the PPE wait, which would otherwise always report missing gear; camera status messages keep the camera name, since they are about one camera; the gate list answers from its last result while one Supabase read is in progress.
+
+### 2026-12-01
+
+- Before the shift ends, the face scanner checks out only a person with a time off request for that shift, waiting or approved; whether it is paid, unpaid or rejected stays the Admin's decision in the ERP. A deliberate deviation from SRS BR-29 (ADR-124).
+- Claude's choices, reported: the app reads requests through a function that returns shifts, so the detection role still can't read the `ticket` table (ADR-110); a refused early scan reloads the list at once, so a request sent at the gate works on the next scan; against an ERP without V33 the app keeps refusing every early check-out.
 
 ## Problems and how they were handled
 
@@ -221,7 +266,40 @@ The session was opened in the ERP's folder. Only one test script in this app cha
 | The integration check failed depending on the time of day: the ERP limits shift length, and closed the seeded visit 4 hours after its shift | The ERP was right (BR-35); the seeded shifts are now placed around the current time |
 | A new line split an existing comment in the capture code | Moved below the comment |
 
+### 2026-11-30
+
+| Problem | Outcome |
+|---|---|
+| `.venv` is a Windows environment | pytest ran through its Windows Python |
+| Two tests expecting the 300 s rescan window failed on every run, because the local `data/settings.json` set it to 30 s | Unrelated to the changes; left as they are |
+| The developer had uncommitted edits in `board.py`, `gate.html`, `test_gate_board.py` and `run.bat` | Built beside them; at 12:02 only Claude's own edits were taken back out |
+| The webcam sent no frames even outside the app, so the freeze couldn't be reproduced | The hang it caused on delete was fixed; the freeze itself wasn't found |
+| The app runs under `pythonw` with no log, and its API needs a sign-in | The cause of the 13:21 stall wasn't found; suggested starting it from a console |
+| A test's fake camera had no `get()` method, which the capture thread calls | Added to the fake |
+| An import check matched a `datetime` mention later in `sync.py` | The import added properly |
+| A test lists every query the reference refresh may run | The new shift query added to it |
+| The developer stopped a network check of the IP cameras at 13:24 | It started working again, so it wasn't needed |
+
+### 2026-12-01
+
+| Problem | Outcome |
+|---|---|
+| `.venv` is a Windows environment | pytest ran through its Windows Python |
+| `test_default_rescan_window_is_5_minutes` fails on this laptop: the local `settings.json` under ProgramData sets the rescan window to 120 s, and the test expects the default 300 | Unrelated to the change; left as it is |
+| The developer's uncommitted changes were already in `engine.py`, `capture.py`, `app.js` and `test_frame_age.py` | Not touched; the new changes sit beside them, so commit carefully |
+
 ## Open items
+
+- The 1 December scanner rule and ADR-124 aren't committed, and some of the same files carry earlier uncommitted changes.
+- Deploy the ERP with V33 before relying on the rule; until then the scanner refuses every early check-out.
+- A worker who leaves early with no time off request still gets no check-out, and a later Missing check-out explanation would set the check-out to the shift end. The ERP's user guide tells the Admin to reject it; nothing enforces this.
+- Try the rule at the real scanner: a refused early scan, sending "Xin nghỉ phép" on the ERP, then scanning again within 30 s.
+- The 30 November frame-age measurement (`engine.py`, `capture.py`, `app.js`, `tests/test_frame_age.py`) isn't committed. Note **trễ** and **đọc** with the ERP connected and disconnected to find where the camera delay comes from.
+- Try on the real kiosk: the resting banner, the rescan banner, the shift-based check-in window and rescans held until the shift end.
+- Check that the camera tiles keep moving when the internet is cut for a minute (the 16:07 fix only applies after a restart).
+- The webcam's freeze after a few seconds wasn't explained; "Webcam 0" was still in `data/cameras.json` at the end of the session.
+- The settings page shows an empty camera list when the server is down; a "can't reach the server" message was offered.
+- The app writes no log under `pythonw`; a log file was offered.
 
 - Remove `people/vest.py`, `people/marker.py` and their tests, including the flaky `test_vest_ocr` debug-crop test (Report 5, DEF-04).
 - The ERP's V26 dropped `ppe_vest`, `ppe_linking`, both `ppe_linking_id` columns and `safety_alert`, and added `zone.code` (GATE-IN, GATE-PPE, AREA-A …). This app doesn't use the dropped parts. Its camera settings should choose the zone by `zone.code`, as SRS 3.2.30 says.

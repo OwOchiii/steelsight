@@ -3,7 +3,7 @@ Chuyển dữ liệu của app sang ĐỊNH DẠNG ERP Steelsight (docs/erp_docs
 
 Hàm thuần (không I/O) để test được không cần GPU / CSDL:
   - loại vi phạm (SRS BR-45, CR-06): missing_helmet -> NO_HARD_HAT, missing_vest / intruder -> NO_VEST,
-    missing_both -> MỘT dòng NO_HARD_HAT_AND_VEST. "Người lạ" do HSE xác nhận trên ERP (BR-52).
+    missing_both (chỉ còn ở bản ghi cũ; nay ghi hai vi phạm riêng) -> MỘT dòng NO_HARD_HAT_AND_VEST. "Người lạ" do HSE xác nhận trên ERP (BR-52).
   - người vi phạm chỉ là GỢI Ý (suggested_user_id + suggestion_similarity 0..1, BR-47/BR-48):
     vi phạm luôn bắt đầu PENDING_REVIEW, HSE xác nhận người trên ERP.
   - độ tin cậy 0..1 -> 0..100 (numeric(5,2)); box pixel -> % khung hình.

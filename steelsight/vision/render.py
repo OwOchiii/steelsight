@@ -1,4 +1,4 @@
-"""Vẽ box/ID/nhãn vi phạm lên frame (BGR)."""
+"""Vẽ box/tên/nhãn vi phạm lên frame (BGR)."""
 from typing import Dict, List, Optional, Set, Tuple
 
 import cv2
@@ -63,14 +63,14 @@ def draw_frame(
         _label(out, f"{d.name} {int(d.conf*100)}%", x1, y1, color,
                scale=0.5 if is_viol else 0.45)
 
-    # Person boxes + ID + trạng thái
+    # Person boxes + tên / số áo + trạng thái (không hiện ID theo dõi)
     for bbox, pid in persons:
         x1, y1, x2, y2 = sc(bbox)
         vtypes = person_violations.get(pid, {})
         bad = bool(vtypes)
         color = _RED if bad else _GREEN
         cv2.rectangle(out, (x1, y1), (x2, y2), color, 3 if bad else 2)
-        lbl = f"ID-{pid}"
+        lbl = ""
         ident = identities.get(pid) or {}
         vi = vest_info.get(pid) or {}
         if vi.get("vest_number"):
@@ -100,7 +100,8 @@ def draw_frame(
                 parts.append("Thieu ao")
             if parts:
                 lbl += " " + "+".join(parts)
-        _label(out, lbl, x1, y1, color, scale=0.6, thick=2)
+        if lbl:
+            _label(out, lbl.strip(), x1, y1, color, scale=0.6, thick=2)
     return out
 
 

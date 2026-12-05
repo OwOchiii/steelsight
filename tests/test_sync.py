@@ -268,6 +268,35 @@ def test_upload_creates_the_snapshot_bucket_once(erp, cfg, tmp_path, monkeypatch
     assert calls[-1][1].endswith("/storage/v1/object/evidence-photos/check-ins/2026-11-06/e2.jpg")
 
 
+def test_time_off_requests_are_loaded_for_the_scanner(erp):
+    shift = (datetime(2026, 11, 30, 7, 0), datetime(2026, 11, 30, 17, 30))
+
+    def script(sql, params):
+        if sql == sync.SQL_REF_TIME_OFF:
+            return ([(7, *shift)], 1)
+        return pytest.fail(f"unexpected query: {sql}")
+    conn = FakeConn(script)
+    assert erp._time_off_rows(conn) == {7: {shift}}
+    erp.ref.time_off = erp._time_off_rows(conn)
+    assert erp.ref.has_time_off(7, shift)
+    assert not erp.ref.has_time_off(8, shift)
+    assert "ticket" not in sync.SQL_REF_TIME_OFF                 # chỉ gọi hàm ERP, không đọc ticket
+
+
+def test_an_erp_without_the_time_off_function_stops_asking(erp):
+    conn = FakeConn(lambda sql, params: psycopg.errors.UndefinedFunction(
+        "function time_off_shift_ids() does not exist"))
+    erp.ref.time_off = {7: {(datetime(2026, 11, 30, 7, 0), datetime(2026, 11, 30, 17, 30))}}
+    assert erp._time_off_rows(conn) is None
+    assert erp._time_off_supported is False and conn.rollbacks == 1
+
+
+def test_a_blocked_early_check_out_makes_the_next_refresh_immediate(erp):
+    erp._due["time_off"] = 10 ** 12
+    erp.refresh_time_off_now()
+    assert erp._due["time_off"] == 0.0
+
+
 def test_gallery_refresh_is_not_starved_by_a_failing_queue(erp, cfg, monkeypatch):
     """Hàng đợi vi phạm gặp lỗi mạng (vd tải ảnh lên Storage) vẫn phải nạp gallery khuôn mặt."""
     from steelsight.erp.sync import TransientError

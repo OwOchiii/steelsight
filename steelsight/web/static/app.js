@@ -103,7 +103,10 @@ function updateStats(stats) {
     const bad = st.violations > 0;
     cam.classList.toggle("alert", bad);
     stat.classList.toggle("bad", bad);
-    stat.textContent = `${st.persons} người · ${st.violations} vi phạm · ${st.fps} FPS`;
+    // trễ = tuổi frame khi ảnh sẵn sàng gửi; đọc = frame / giây thật sự lấy được từ camera.
+    const lag = st.age_ms != null ? ` · trễ ${st.age_ms} ms` : "";
+    const read = st.read_fps ? ` · đọc ${st.read_fps}/s` : "";
+    stat.textContent = `${st.persons} người · ${st.violations} vi phạm · ${st.fps} FPS${lag}${read}`;
   });
 }
 
@@ -224,14 +227,15 @@ function addViolation(v) {
   const el = document.createElement("div");
   el.className = "vcard" + (v.severity === "critical" ? " critical" : "");
   // Tên chỉ là GỢI Ý (khuôn mặt khớp) — HSE xác nhận người trên ERP.
-  const who = v.worker_name ? " · Gợi ý: " + v.worker_name +
+  const who = v.worker_name ? " · Gợi ý: " + esc(v.worker_name) +
               (v.suggestion_similarity != null ? ` (${Math.round(v.suggestion_similarity * 100)}%)` : "")
-            : v.person_id != null ? " · Người #" + v.person_id : "";
+            : " · Chưa xác định";
+  const place = v.camera ? " · " + esc(v.camera) : "";
   el.innerHTML = `
     ${v.evidence ? `<img src="${v.evidence}" loading="lazy">` : `<div class="ph">⚠</div>`}
     <div>
-      <b>${v.label}${who}</b>
-      <small>${v.time} · ${v.camera || ""} · ${Math.round(v.confidence * 100)}%</small>
+      <b>${v.label}${who}${place}</b>
+      <small>${v.time} · ${Math.round(v.confidence * 100)}%</small>
     </div>`;
   list.prepend(el);
   while (list.children.length > 60) list.lastChild.remove();
@@ -251,7 +255,6 @@ function applySnapshot(s) {
   $("kpi-total").textContent = total;
   $("kpi-helmet").textContent = k.missing_helmet || 0;
   $("kpi-vest").textContent = k.missing_vest || 0;
-  $("kpi-both").textContent = k.missing_both || 0;
 
   $("backend-chip").textContent = s.model.ready ? "⚡ " + s.model.backend : "⏳ " + s.model.backend;
   $("device-line").textContent =
@@ -931,11 +934,10 @@ async function loadHistory() {
       ${v.evidence ? `<img src="${v.evidence}" loading="lazy">` : `<div class="ph" style="width:58px">⚠</div>`}
       <span class="badge ${v.severity}">${v.severity === "critical" ? "NGHIÊM TRỌNG" : "Cảnh báo"}</span>
       <div style="flex:1">
-        <b>${TYPE_LABEL[v.type] || v.type} · ${esc(v.location || "")}</b>
+        <b>${TYPE_LABEL[v.type] || v.type} · ${v.worker_name ? "Gợi ý: " + esc(v.worker_name) : "Chưa xác định"}${v.location ? " · " + esc(v.location) : ""}</b>
         <small class="muted" style="display:block">
           ${String(v.ts).replace("T", " ").slice(0, 19)} ·
-          ${v.worker_name ? "👤 Gợi ý: " + esc(v.worker_name) : "Người #" + v.person_id}
-          · ${Math.round((v.confidence || 0) * 100)}%
+          ${Math.round((v.confidence || 0) * 100)}%
         </small>
       </div>
     </div>`).join("")

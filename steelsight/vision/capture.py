@@ -57,6 +57,9 @@ class CaptureWorker:
         self._small: Optional[np.ndarray] = None
         self._scale = 1.0
         self._version = 0
+        # Đo trễ: lúc đọc được frame mới nhất (monotonic) và số frame / giây thật sự đọc từ camera.
+        self.read_at = 0.0
+        self.read_fps = 0.0
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -140,11 +143,17 @@ class CaptureWorker:
                     break
                 continue
 
+            got = time.monotonic()
             small, scale = shrink(frame, self.max_width)
             with self._lock:
                 self._frame = frame
                 self._small, self._scale = small, scale
                 self._version += 1
+            if self.read_at:
+                gap = got - self.read_at
+                if gap > 0:
+                    self.read_fps = 0.9 * self.read_fps + 0.1 * (1.0 / gap) if self.read_fps else 1.0 / gap
+            self.read_at = got
             self.online = True
 
             if frame_delay > 0:

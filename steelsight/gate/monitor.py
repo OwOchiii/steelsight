@@ -129,7 +129,7 @@ def visit_out_speech(name: str) -> str:
 def _shift_fields(p: dict) -> dict:
     """attendance = lượt này là chấm công vào / ra một ca; kèm giờ ca để màn hình cổng hiện."""
     shift = p.get("shift")
-    return {"attendance": bool(p.get("attendance", True)),
+    return {"attendance": bool(p.get("attendance", True)), "early": bool(p.get("early")),
             "shift_start": f"{shift[0]:%H:%M}" if shift else None,
             "shift_end": f"{shift[1]:%H:%M}" if shift else None}
 

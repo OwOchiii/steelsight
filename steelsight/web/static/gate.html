@@ -309,7 +309,8 @@ function onGateEvent(e) {
   // attendance = chấm công vào / ra một ca; không thì chỉ là lượt VÀO / RA (không có ca, ngoài giờ vào ca).
   pending = { userId: Number(e.user_id), dir: e.direction, time: e.time,
               code: e.employee_code || String(e.user_id), at: Date.now(), photo: e.snapshot_url,
-              attendance: e.attendance !== false, shift: e.shift_start ? `${e.shift_start}–${e.shift_end}` : "" };
+              attendance: e.attendance !== false, early: e.early === true,
+              shift: e.shift_start ? `${e.shift_start}–${e.shift_end}` : "" };
   const verb = (pending.attendance ? "CHẤM CÔNG " : "") + (pending.dir === "in" ? "VÀO" : "RA");
   showBanner("pending", "⏳", `${nameOf(pending.userId, pending.code)} — ${verb} lúc ${pending.time}`,
     "Đã nhận diện. Đang lưu vào hệ thống…", pending.photo);
@@ -323,7 +324,7 @@ function onRescan(e) {
   if (e.reason === "shift") {
     const shift = e.shift_start ? ` (${e.shift_start}–${e.shift_end})` : "";
     showBanner("wait", "⏱️", `${name} đã chấm công VÀO lúc ${e.last_time}`,
-      `Chưa hết ca${shift}. Chấm công ra từ ${e.again_time}.`);
+      `Chưa hết ca${shift}. Chấm công ra từ ${e.again_time}. Cần về sớm: gửi "Xin nghỉ phép" trên ERP rồi quét lại.`);
     return;
   }
   const did = e.last_direction === "out" ? "RA" : "VÀO";
@@ -340,7 +341,9 @@ function checkPending() {
   const name = nameOf(pending.userId, pending.code);
   const shift = pending.shift ? ` ca ${pending.shift}` : "";
   const sub = pending.attendance
-    ? (pending.dir === "in" ? `Đã chấm công vào${shift}. Chúc làm việc an toàn!` : `Đã chấm công ra${shift}. Hẹn gặp lại!`)
+    ? (pending.dir === "in" ? `Đã chấm công vào${shift}. Chúc làm việc an toàn!`
+        : pending.early ? `Đã chấm công ra sớm${shift}. Yêu cầu nghỉ phép do Admin duyệt.`
+        : `Đã chấm công ra${shift}. Hẹn gặp lại!`)
     : (pending.dir === "in" ? "Đã ghi lượt vào công trường." : "Đã ghi lượt ra. Hẹn gặp lại!");
   if (hit) {
     showBanner("ok", "✅", `${name} — ${verb} lúc ${pending.time}`, sub, pending.photo);

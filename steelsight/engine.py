@@ -64,6 +64,7 @@ class StreamEncoder:
         self.detector = detector
         self.sink = sink                  # sink(cam_index, jpeg_bytes)
         self._job = None
+        self.age_ms = None                # tuổi frame (từ lúc capture đọc được) khi JPEG xong
         self._cv = threading.Condition()
         self._stop = False
         self._thread = threading.Thread(target=self._run, daemon=True,
@@ -90,7 +91,8 @@ class StreamEncoder:
                     return
                 job, self._job = self._job, None
             try:
-                frame, detections, tracked, person_violations, identities, vest_info = job
+                frame, detections, tracked, person_violations, identities, vest_info, *rest = job
+                read_at = rest[0] if rest else 0.0
                 drawn = render.draw_frame(frame, detections, tracked, person_violations,
                                           self.detector, identities, vest_info,
                                           out_width=int(config.STREAM_WIDTH))
@@ -98,6 +100,8 @@ class StreamEncoder:
                                        [cv2.IMWRITE_JPEG_QUALITY, int(config.STREAM_JPEG_QUALITY)])
                 if ok:
                     self.sink(self.cam_index, buf.tobytes())
+                    if read_at:
+                        self.age_ms = round((time.monotonic() - read_at) * 1000)
             except Exception as e:
                 print(f"[Engine] mã hoá stream cam {self.cam_index} lỗi: {e}")
 
@@ -127,6 +131,7 @@ class Engine:
         self._trackers: Dict[int, SimpleTracker] = {}
         self._safety: Dict[int, SafetyMonitor] = {}
         self._last_version: Dict[int, int] = {}
+        self._read_at: Dict[int, float] = {}     # lúc capture đọc được frame đang xử lý (đo trễ)
         self._last_encode: Dict[int, float] = {}
         self._frames: Dict[int, Tuple[int, bytes]] = {}     # version, jpeg
         self._encoders: Dict[int, StreamEncoder] = {}
@@ -254,6 +259,7 @@ class Engine:
                 if cap.is_live and ver == self._last_version.get(i, -1):
                     continue  # chưa có frame mới
                 self._last_version[i] = ver
+                self._read_at[i] = getattr(cap, "read_at", 0.0)
                 pending_idx.append(i)
                 pending_frames.append(frame)
                 pending_full.append((full, scale))
@@ -368,6 +374,10 @@ class Engine:
 
         st = self._stats[i]
         st["fps"] = round(self._fps.get(i, 0.0), 1)
+        cap = self._caps.get(i)
+        st["read_fps"] = round(getattr(cap, "read_fps", 0.0) or 0.0, 1)
+        enc = self._encoders.get(i)
+        st["age_ms"] = getattr(enc, "age_ms", None)
         st["persons"] = len(tracked)
         st["violations"] = len(draw_viols)
 
@@ -378,4 +388,5 @@ class Engine:
             self._last_encode[i] = now
             enc = self._encoders.get(i)
             if enc is not None:
-                enc.submit(frame, detections, tracked, draw_viols, identities, {})
+                enc.submit(frame, detections, tracked, draw_viols, identities, {},
+                           self._read_at.get(i, 0.0))

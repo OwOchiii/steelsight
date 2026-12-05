@@ -1,11 +1,11 @@
 # AI usage log
 
-How AI was used on the Steelsight ERP. The full conversations are in the transcripts for [4 November](../transcript/4-11-2026.md), [5 November, including the session that ran past midnight](../transcript/5-11-2026.md) [6 November](../transcript/6-11-2026.md), [9 November](../transcript/9-11-2026.md), [16 November](../transcript/16-11-2026.md), [17 November](../transcript/17-11-2026.md), [21 November](../transcript/21-11-2026.md), [23 November](../transcript/23-11-2026.md), [24 November](../transcript/24-11-2026.md) and [25 November](../transcript/25-11-2026.md). The 17 November session was opened in the detection app's folder, and the 21 and 23 November sessions in the ERP's; all three changed both programs. Only their ERP work is logged here, and the detection work is in that repository's `chatlog/detection-ai-log.md`.
+How AI was used on the Steelsight ERP. The full conversations are in the transcripts for [4 November](../transcript/4-11-2026.md), [5 November, including the session that ran past midnight](../transcript/5-11-2026.md) [6 November](../transcript/6-11-2026.md), [9 November](../transcript/9-11-2026.md), [16 November](../transcript/16-11-2026.md), [17 November](../transcript/17-11-2026.md), [21 November](../transcript/21-11-2026.md), [23 November](../transcript/23-11-2026.md), [24 November](../transcript/24-11-2026.md), [25 November](../transcript/25-11-2026.md), [30 November](../transcript/30-11-2026.md), [1 December](../transcript/1-12-2026.md) and [2 December](../transcript/2-12-2026.md). The 17 November session was opened in the detection app's folder, and the 21 and 23 November sessions in the ERP's; all three changed both programs, as did the first 30 November session and the second 1 December session. Only their ERP work is logged here, and the detection work is in that repository's `chatlog/detection-ai-log.md`.
 
 | | |
 |---|---|
 | Tool | Claude Code (Opus 5.5) |
-| Dates | 2026-11-04 to 2026-11-25 (one session ran past midnight) |
+| Dates | 2026-11-04 to 2026-12-02 (two sessions ran past midnight) |
 | Branch | `feature/erp-backend` |
 
 ## Summary by request
@@ -170,6 +170,106 @@ Nothing from this day is committed yet.
 | 17:53 | Can the images be inside the Markdown | They already are, as relative image links that resolve; the builder now also writes `Report4_Software_Design_Document.embedded.md` (11.5 MB) with every image as base64, for viewers without the image folder (not shown by GitHub or GitLab) | Not committed |
 | 20:20 | Write today's chat log and transcript | `transcript/25-11-2026.md` rewritten for the whole day, and this update | Not committed |
 
+### 2026-11-30
+
+Work in the detection app (13:51 to 16:11, and 17:08 to 17:14) is logged in that repository and only listed here.
+
+| Time | What the developer asked for | What was produced | Commit |
+|---|---|---|---|
+| 09:06 | Signing in to a deactivated account says the account doesn't exist rather than that it's locked | Explained why (Spring sends every failure to `/login?error`) and that a "deactivated" message shown before the password check would reveal which accounts exist | None |
+| 09:09 | Implement it | `PasswordFirstAuthenticationProvider` checks the password first, then whether the account is active; a deactivated account with the right password goes to `/login?deactivated` with "This account has been deactivated. Please contact the Admin.", in both languages. A unit test and two login page tests | `26e5e8d` |
+| 09:23 | Is the system, with Supabase and the detection app, microservices | No: a layered modular monolith (the ERP) and an edge app on the site laptop that share one database, with a sentence for the report | None |
+| 09:55 | What `zalo_id` stores | The column is `zalo_chat_id`: the real chat ID Zalo sends when a person links to the bot, empty until linked; no seed data fakes it | None |
+| 10:04 | Remove the face photo from New Account | The photo field and its handling removed; the photo is added on the edit page. Tests updated | `484afd2` |
+| 10:13 | CI failure in `FacePhotoCleanupTest` (pasted) | The test still sent the photo with the New Account form; it now uploads it on the edit page | `0a3a675` |
+| 10:33 | `POST /shifts` returns 400 for a team leader, and team leaders should only plan the morning or afternoon frame | Likely cause: New shift filled in tomorrow, in a week whose schedule was already sent. Team leaders now start on the first week they can still plan and get no **+** in sent weeks. `ShiftService` refuses anything but Morning (07:00–11:30) or Afternoon (13:30–17:30) from a team leader, on add, edit and Copy last week; the form shows a frame picker. Tests updated and added | `afbf39c` |
+| 10:40 | Two more CI failures (pasted) | Both tests were written for the old behaviour: one used a sent week's **+** links, the other had a team leader plan custom times. A test that a sent week offers no **+** added | `1bf4843` |
+| 11:16 | Search the Team page by name or code with role and team filters for the Admin, by name only for a team leader; check-in and check-out times on the shift page, including system-closed visits | Search and filters on the Team page, enforced on the server, kept across pages. An Attendance section on the shift page once it has started: status badges, each visit's times, "No check-out" and "Closed by the system at …", paid hours. Three page tests | `c8e7475` |
+| 11:39 | What makes a shift completed or cancelled | Completed automatically at a real check-out (V25 trigger) or when it ends (hourly job); cancelled only by a person or when the account is deleted | None |
+| 11:55 | Detection app: the gate screen says "Vui lòng nhìn vào camera" after 10 s without recognition; then always show it; then show a too-soon rescan on the gate screen | Built, then replaced by a fixed banner; the rescan banner says what was recorded and when to scan again | Detection repo |
+| 13:00 | Detection app: the webcam freezes, deleting it hangs, the camera list is empty, another camera doesn't render | Windows refused to stream from the webcam; the delete hung in `CaptureWorker.stop()`, which now gives up after 3 s; the empty list was the app not running. The last problem cleared by itself | Detection repo |
+| 13:51 | Detection app: no PPE detection on the face scanner, one save button for cameras, no gate type | Built | Detection repo |
+| 14:21 | Detection app: "chấm công" only for people with a shift, check-in from 60 min before to 5 min after the start, check-out only after the shift end | Asked three questions, then built from the answers; the app reads shifts from Supabase | Detection repo |
+| 15:36 | Detection app: rename cameras, and name alerts by zone | Built | Detection repo |
+| 15:47 | Does a violation notify only the HSE Officers on shift, and everyone when nobody is | Yes, already: the V21 trigger `violation_alert_hse()`, covered by two tests. "On shift" means scheduled, in any zone, at the detection time | None |
+| 15:52 | The HSE Zalo alert should give zone, missing item, time, suggested person if any, and the link below | Zone, item and time were right; "Gợi ý: -" was printed with no suggestion. The Zalo alert now has one item per line, the suggestion only when there is one (with its code), and the link last. `ViolationAlertTextTest` (4) | `d0cdf3d` |
+| 16:07 | Detection app: camera tiles freeze when Supabase is unreachable while violations still count | The gate list held a lock while Supabase hung and used up the server's threads; fixed | Detection repo |
+| 16:14 | Move the dismiss form on the violation page into a Dismiss button next to Confirm | Dismiss opens a `<dialog>` with the reason form; the browser confirm pop-up removed | `d0cdf3d` |
+| 16:31 | Does the worker get zone, time, missing item, new score, bonus level and appeal deadline on Zalo, and office staff a reminder only | Yes, already (`ViolationService.tellPerson`), with existing tests | None |
+| 16:33 | Does the report say what each bonus level means | The levels are there but not how a score becomes a level | None |
+| 16:36 | Add the key under the table | Key under the Site summary table, read from `safety_policy`; a report test extended | `6c4e789` |
+| 17:01 | An optional photo on the appeal form | The appeal ticket stores the photo (JPEG or PNG, 5 MB); it shows on the violation and ticket pages; it is deleted if the appeal is refused. Two page tests | `6c4e789` |
+| 17:08 | Detection app: the camera lags when the ERP isn't connected | No queue or network call on the frame path; a frame-age figure added to each tile to find where the delay is | Detection repo |
+| 17:36 | "This person already has a visit at that time" when approving an attendance error | Approve always opened the new visit form, even when a camera visit existed | None |
+| 17:38 | Make Approve open the Correct form | `CheckInService.visitToCorrect` finds the visit (the one on the ticket, else the one matching the shift or gate time); the Correct form fills in the gate time and approves the ticket on save. A ticket test | `a570f26` |
+| 17:44 | Is SRS 1.2.10 covered | Every step is built, but the 23:00 job only told visits it flagged itself, so visits the hourly job had flagged got no Zalo notice | None |
+| 17:48 | Explain how it works | Step-by-step example | None |
+| 17:51 | What "0 hours and To review" in step 7 means | Only a label after the explanation period; no ticket and no notice. Suggested different labels for "never explained" and "rejected", and listing unexplained shifts in the 07:00 summary | None |
+| 22:07 | There is still a bug in the 1.2.10 Zalo notice | `SiteJobs.dayEnd` changed to tell every visit flagged in the last 25 hours that hadn't been told; a test where the hourly job flags first. This change didn't survive: the next morning only the test was in the working tree | Not kept |
+| 22:15 | Docker is up, run the tests | The job and workflow tests passed; the developer stopped the check against the old code | None |
+
+### 2026-12-01
+
+Three sessions: 09:58 to 15:09, 15:15 to 16:52, and 21:39 for these logs. The developer committed the one-Admin work and the morning's logs in `73ad687` at 15:14, the 15:16 to 16:24 work in `fab19d6` at 16:25, and the reset script and review fixes in `07b5abd` at 16:46. Work in the detection app (16:00 to 16:09) is logged in that repository and only listed here.
+
+| Time | What the developer asked for | What was produced | Commit |
+|---|---|---|---|
+| 09:58 | How to test the 1.2.10 Zalo fix on production | The fix wasn't in the code; only its test was. Explained the bug and a test plan | None |
+| 10:00 | Fix it and run the tests | V28 adds `check_in.incomplete_notified_at`; the 23:00 job tells every flagged visit not told yet and sets it. Visits flagged more than 3 days ago are marked as told. Full suite 423 of 424; the failure came from `a570f26` | `1879ef3` |
+| 10:11 | Check SRS 1.2.11 meanwhile | The rules match, but the SRS example counts pending overtime from the shift end while the code counted from the end plus 20 min; the 07:00 Zalo message gives a count, not a list; the Vietnamese text says hours instead of records | None |
+| 10:19 | SQL for a test visit with no check-out for EMP-03175 | An insert for a shift and a visit, with what happens next and cleanup | None |
+| 10:23 | CI failure (pasted) | The test from `a570f26` compared a check-out with seconds to one saved in minutes; it now compares to the minute | `3145314` |
+| 10:37 | Does flagging send anything | No; only the 23:00 job. SQL to check V28 is deployed and to insert a notice by hand | None |
+| 10:57 | Is 1.2.10 a scan at 23:00 and a notice at 00:00 | No: flagged within the hour, told at 23:00; Explain works from the flag | None |
+| 11:13 | Warn the Admin in the web ERP 20 min after a shift ends with no check-out; scan at 23:00; tell the worker at 00:00 | V29 (`open_warned_at`, web-only `OPEN_VISIT`), a check every minute, the `incomplete-notices` job at 00:00. Full suite 426 of 426 | `4ca54d4` |
+| 11:24 | Only a notification, and a dashboard | Explained the once-a-minute check; suggested a home card | None |
+| 11:26 | Add the card, and update it without reloading | A home card refreshed by htmx every 30 s (`GET /home/not-checked-out`); polling chosen over a WebSocket. Full suite 427 of 427 | `4ca54d4` |
+| 11:33 | Only the Admin sees the card; HSE deals with PPE violations only | Gated on `SHIFT_UPDATE_ALL` | `4ca54d4` |
+| 11:38 | Do permissions match Reports 3 and 4 | Yes; HSE keeps the Attendance List and Form (SRS 3.1.3, UC-15); Report 4 still has the old ticket rule | None |
+| 11:48 | Test 1.2.10 now with SQL | Steps with SQL, re-running the 00:00 job by deleting its `job_run` row | None |
+| 12:03 | Step 2 found no row, step 3 showed no rows | Step 1 had inserted nothing; queries to find out why and to read `job_run` | None |
+| 12:05–12:06 | How to know step 3 worked; it said `told=1` | Queries for the job result, the told time, the notice and its Zalo delivery; `told=1` confirmed the job | None |
+| 12:32 | Ask HSE and HSE facts only on PPE tickets; put the HSE Officer on duty first | Built for PPE appeals only, with the officer on duty preselected | Replaced at 13:25 |
+| 12:43 | Stay as close to SRS (5) as possible; what makes overtime different from a forgotten check-out, and overtime longer than 4 hours | A plan and three questions | None |
+| 13:25 | Long overtime exactly as the SRS; pending overtime from the shift end; 1.2.10 back to the SRS with a small flag | Ask HSE and HSE facts back for appeals and attendance errors, the on-duty officer first. V30: removes V29's notices and column, restores the delivery trigger, adds `visit_end()` so an overtime shift continues a visit, and makes `close_stale_check_ins` use it. Worker told at 23:00 again; a "No check-out" badge in the home roster. Pending overtime starts at the shift end (1.58 h example); the attendance calculator gives an overtime shift the visit that runs into it. Full suite 429 of 430, the failing test fixed | `51ec280` |
+| 13:49 | A worker has one shift a day, and lunch is a shift end | `visit_end()` limited to overtime shifts; a test that a later regular shift doesn't hide a forgotten check-out | `51ec280` |
+| 14:08 | Admins can delete other Admins; a super admin, and how to recover its password | Asked two questions; the developer chose to clarify | None |
+| 14:15 | One Admin account only, no role can add ADMIN; how the Admin recovers a password | Three questions: the Admin opens no tickets, other Admins are deactivated, and recovery by emailed OTP to be researched first. V31 deactivates other Admins (only while an active ADMIN exists) and removes `TICKET_CREATE` from the Admin role; ADMIN is out of the role list and refused on create and role change; ticket buttons hidden; the queue gets its own category list; `ADM02` removed from the sample data. `OneAdminAccountTest` (4) and the tests that assumed two Admins updated. Full suite 435 of 435 | `73ad687` |
+| 15:04 | Suggestions for Admin password recovery | Email for a forgotten password, a reset from Render for a hacked account, and protecting the email address | None |
+| 15:07 | What Odoo does | An emailed reset link, admins resetting users, and a server-side reset for a locked-out admin | None |
+| 15:09 | Write today's and yesterday's docs and transcripts | `transcript/30-11-2026.md`, `transcript/1-12-2026.md` and this update | `73ad687` |
+| 15:16 | `/impeccable init`: product context for design work | Three questions (audience, scope, field use). `PRODUCT.md` for the web ERP only: the four roles and the current rules, the demo panel first but holding up as if a real site used it, plain wording, Vietnamese first, readable on a phone outdoors. Noted that `docs/user-guide.md` still offers Admin as a role | `fab19d6` |
+| 15:21 | `/impeccable hooks on` | The design hook on in `.impeccable/config.json`; explained that `hooks status` says "not wired" because the plugin ships its own hooks | `fab19d6` |
+| 15:24 | SRS 1.2.11 has problems: what is the point of Leave from and Leave to | Pointed out the leave workflow is 1.2.12 (1.2.11 is Pending Overtime). Four cases where the two times go wrong, and a suggestion to replace them with "leave early" or "whole shift off" | None |
+| 15:31 | What our workflow looks like; follow the workflow as closely as possible | The leave flow step by step against 1.2.12: it matches, except that the Timetable has no Request leave button and the service accepts an overtime shift. Suggested pre-filling the times instead of removing them | None |
+| 15:34 | Are the times for long absences rather than emergency early leave | No: clock times inside one shift, one request per shift; emergencies are the main case. A week off takes one ticket per shift, which the SRS doesn't cover | None |
+| 15:37 | Keep the design and pre-fill the times; better names, since "leave" and "early leave" both sound permitted | `web/LeaveTimes.java` suggests the shift start (future shift) or now (today's shift) until the shift end; the controller fills the form and `app.js` refills it when the shift changes; `LeaveTimesTest`. One question on names: the developer chose "Time off" and "Left early, not approved" (VI: nghỉ phép, về sớm không phép), used in both message files, the error texts, reports and the Zalo summary. V32 renames the category to "Time off request" (code stays `LEAVE`). Full suite 437 of 437 | `fab19d6` |
+| 15:53 | Update the user guide and keep the SRS; how does a worker allowed to leave early check out, when the demo app only records a check-out after the shift end | User guide 3.4 (deciding time off; the old advice to cancel the shift removed), new 6.5 "Time off and leaving early", 6.6 (check-out before the shift end), Zalo moved to 6.7. Found that the demo's face scanner (`decide()` in `scanner.py`, `4dd362a`) refuses any check-out before the shift end, against BR-29, and what that does to a worker who leaves early | `fab19d6` |
+| 15:59 | Let the scanner check out early anyone who has asked for time off; whether it is paid is the Admin's decision | V33 `time_off_shift_ids(user_id)`: shifts with an open, in-progress or approved time off request, callable by the detection role, which still can't read `ticket`. A test as the detection role, item 10 in `docs/detection-app-contract.md`, user guide 3.4, 6.5 and 6.6. In the detection app: the scanner rule, gate screen texts and ADR-124. Full ERP suite 438 of 438 | `fab19d6`; detection repo not committed |
+| 16:11 | On the edit account page, a choice between uploading the face photo and taking it with a webcam (camera selector, capture button, preview); does cropping the face help | `fragments/face-capture.html`: Upload a file / Use a webcam for the front photo and both extra angles; a camera list remembered in the browser, a live preview with a face outline, Take photo and Retake. The photo goes into the same file input, so the server is unchanged. Messages for a blocked, missing or busy camera and a picture under 480 × 480. No cropping: the detection app finds and aligns the face itself, and a tight crop can make it miss the face. `AccountPagesTest` extended | `fab19d6` |
+| 16:24 | The testing took too long | The local build for a browser check stopped; summary without a browser check | None |
+| 16:36 | A SQL file that deletes everything but ADMIN, plus test data with shifts timed to try the workflows | `scripts/reset-and-seed-test-data.sql`: keeps ADMIN, roles, categories, settings, safety policy, zones and cameras. Adds HSE01–02, MGR01–02, WRK01–06 and OFC01 (ADMIN's password), two teams, live shifts starting when the script runs, yesterday with one of each attendance result, 5 future days, violations and tickets. Refuses to run before V33 | `07b5abd` |
+| 16:39 | Review comments (pasted while Claude was working) | V34: a checked-out visit only runs into overtime shifts that started before the check-out, with a test through the 23:00 job. `UserService.setActive` won't reactivate an account that still has the ADMIN role, with a test. `app.js`: stale captures thrown away, camera requests numbered, the 5 MB check shown, "now" in the site's time zone. The BR-35 line in `SRS-TRACEABILITY.md`. The roster test skips itself before 01:00. Skipped: both V31 comments. 51 tests in 5 classes passed | `07b5abd` |
+| 16:49 | Can only the reset part be pasted, for a fresh system | Yes: the reset part on its own, what it deletes and keeps, the Storage buckets to empty by hand, and two optional lines to remove zones and cameras | None |
+| 16:51 | Isn't a team needed to create a worker | Only for site workers: create the team leader, then the team with that leader, then the workers, all in the app | None |
+| 21:39 | Write today's transcript and logs | The second session in `transcript/1-12-2026.md`, this update, the detection log, and copies in the detection repo | Not committed |
+| 21:44 | Fill in 30 November in the detection log too | The 30 November entries in the detection repo's log, from that day's transcript, and a copy of the transcript there | Not committed |
+| 21:49 | Defense practice: why Spring Boot, Python for detection, YOLO26, InsightFace `buffalo_l`, Docker and GHCR, Render | Answers taken from ADR-002, 004, 023, 102 and 104, the detection README and `config.py`, with likely follow-ups. Pointed out that ADR-023 and `docs/deployment.md` still describe Render's free tier, and the AGPL and non-commercial licences of the models | None |
+| 21:56 | Defense practice: how sign-in works, and authorization, step by step | The path from `login.html` through `SignInLimitFilter`, Spring's login filter, `PasswordFirstAuthenticationProvider`, `AppUserDetailsService`, `AppUserRepository` and `FirstSignInHandler`; the three authorization layers (URL, hidden menus, `AccessPolicy` with SQL `has_permission`) | None |
+| 22:03 | `SecurityConfig` explained | The file block by block: filter chains as a line of guards, the API and browser chains, the custom filters, open URLs, CSRF, form login, sign-out, sessions | None |
+
+### 2026-12-02
+
+The session from 21:39 on 1 December continued at 09:59.
+
+| Time | What the developer asked for | What was produced | Commit |
+|---|---|---|---|
+| 09:59 | Defense practice: how CSRF works, and which controller receives the login POST | No controller: Spring Security's `UsernamePasswordAuthenticationFilter` handles `POST /login` before Spring MVC. CSRF as a token kept in the session, added to every form by `th:action` and compared by `CsrfFilter`; how the "page expired" message works (`PageErrorController`) | None |
+| 10:36 | Demo accounts with a team leader and a team, in a SQL script, and their details in Excel | `scripts/demo-accounts.sql`: DEMO-MGR01 leading "Demo Team", DEMO-WRK01–03 in it, DEMO-HSE01 and DEMO-OFC01, all with the password `Demo@2026` and no forced change; the team gets a free work area if there is one. Nothing deleted, safe to run again, refuses a database older than V31. `docs/demo-accounts.xlsx` lists them with what to show with each | Not committed |
+| 10:48 | A script that wipes every violation | `scripts/wipe-violations.sql`: deletes the violations, their appeal tickets (with comments and participants) and the violation notices; frozen scores of locked months kept unless one line is uncommented | Not committed |
+| 11:31 | Defense practice: how the Admin creates an account | The path from `team/new.html` and the Generate button through `TeamController.create`, `PageController.submit`, `UserService.create` (permission, no Admin, code, consent, phone, password, `placeInGroup`) and `saveAndFlush`, with Post/Redirect/Get | None |
+| 11:52 | Today's transcript, then last night's part and this log | `transcript/2-12-2026.md`, last night's part added to `transcript/1-12-2026.md`, this update, and copies in the detection repo | Not committed |
+
 ## Decisions made by the developer
 
 ### 2026-11-04
@@ -248,6 +348,39 @@ Nothing from this day is committed yet.
 - Report 4 should be diagram-first, like the reference report, with PlantUML figures.
 - One command to download and try PlantUML was allowed; rendering was run by the developer.
 
+### 2026-11-30
+
+- A deactivated account sees why it can't sign in.
+- No face photo on New Account.
+- Team leaders plan only the morning or afternoon frame.
+- Search and filters on the Team page, and attendance on the shift page.
+- The HSE alert on Zalo with one item per line and the link last; Dismiss in a dialog next to Confirm.
+- A key to the safety levels under the Site summary table.
+- An optional photo on appeals.
+- Approve on an attendance error opens the Correct form.
+
+### 2026-12-01
+
+- The code follows SRS (5) as closely as possible; the SRS changes only where the developer picks a deviation.
+- The Admin warning, the 00:00 notice and the home card (V29) were asked for, then dropped for the SRS (V30).
+- Overtime longer than 4 hours with no overtime shift is handled exactly as BR-35 says.
+- A worker has one regular shift a day, and lunch is a shift end.
+- A small "No check-out" flag next to the attendance status.
+- HSE Officers deal with PPE violations; shifts, attendance and tickets belong to the Admin (HSE keeps the Attendance List and Form, as the SRS says).
+- One Admin account (ADMIN): no account can become an Admin, other Admins are deactivated, and the Admin opens no tickets.
+- Admin password recovery by email is to be researched before anything is built.
+- `PRODUCT.md`: the demo panel first, but holding up for a real site; the web ERP only; workers with little software experience, Vietnamese first, phones outdoors.
+- The time off workflow stays as SRS 1.2.12 has it (clock times inside one shift, one request per shift); the times are only pre-filled.
+- "Time off" for approved leave and "Left early, not approved" for BR-32, in both languages. The SRS keeps its wording; the user guide uses the new names.
+- Before the shift ends, the face scanner checks out only a worker with a time off request, waiting or approved; the Admin decides the rest. A deviation from BR-29 (ADR-124 in the detection repo).
+- Face photos can be taken with a webcam on the edit account page.
+- The production database is emptied except ADMIN instead of creating a new Supabase project.
+
+### 2026-12-02
+
+- Demo accounts for the defense, with a team leader and a team, listed in a spreadsheet.
+- A script that removes every violation from the database.
+
 ## Decisions suggested by Claude and accepted by the developer
 
 ### 2026-11-04
@@ -311,6 +444,21 @@ From the deployment plan the developer approved on 6 November:
 
 - V26 removes what the SRS removes (vest tables, burst alerts, the per-team late tolerance) and adds `zone.code`.
 - V27 gives team leaders `VIOLATION_READ_OWN` (SRS 3.1.3), found while writing the authorization matrix.
+
+### 2026-11-30
+
+- The password is checked before telling someone their account is deactivated, so the message can't be used to find deactivated accounts.
+- Approve opens the Correct form when the worker already has a visit.
+- The safety level key goes under the table.
+
+### 2026-12-01
+
+- Polling every 30 s for the home card instead of a WebSocket (later removed with the card).
+- Pending overtime from the shift end, matching the SRS example.
+- The Admin can't open tickets, since nobody else could decide them.
+- Pre-filled time off: the shift start or now, until the shift end.
+- The names "Time off" and "Left early, not approved" (the recommended option).
+- No manual cropping of face photos.
 
 ## Decisions made by Claude and reported to the developer
 
@@ -435,6 +583,37 @@ These came from the request to check every user error, and the developer hasn't 
 - Report 4's architecture figure is a new PlantUML diagram, since `steelsight_architecture_v2.drawio` shows the 6 November design. Without Graphviz, the render script uses PlantUML's built-in layout (Smetana).
 - The embedded-image copy of Report 4 is a separate file, so the repository keeps the small linked version.
 
+### 2026-11-30
+
+- "Deactivated" rather than "locked" in the sign-in message, since "locked" already means the 15-minute lock.
+- The team leader's New shift starts on the first week they can still plan.
+- Copy last week skips custom-time shifts for a team leader and lists them as skipped.
+- The Team page search ignores case but not Vietnamese accents, like the Workers page; `unaccent` was offered.
+- The browser's "are you sure?" pop-up on Dismiss was removed, since the dialog is already a second step.
+- The appeal photo reuses the ticket photo storage and checks, and is deleted if the appeal is refused.
+
+### 2026-12-01
+
+- V28 marks visits flagged more than 3 days ago as told, so the first run after the deploy doesn't message old visits.
+- V30 deletes the `OPEN_VISIT` notices already sent, since they were test data.
+- An overtime shift that starts before a visit would be closed (end + 4 h) continues it; chained overtime shifts are followed.
+- V31 only deactivates other Admins while an active ADMIN exists, so it can't lock everyone out.
+- The ticket queue has its own category list, so it no longer needs the permission to create tickets.
+- The category name changes in a migration (V32), since names come from the database; its code stays `LEAVE`.
+- The visit list's "Check-out early" badge keeps its neutral name, since it doesn't look at time off.
+- V33 gives the detection role a function that returns shift IDs only, not the `ticket` table; rejected and cancelled requests don't count. Against an ERP without V33, the scanner refuses every early check-out as before.
+- The webcam picture isn't mirrored, so the left and right angle photos aren't swapped; it is saved uncropped at up to 1280 × 720, and shown on a `<canvas>` instead of an empty `<img>`.
+- The review fix to V30 went into V34 and the V31 comments were skipped, since both migrations are pushed and editing them breaks Flyway's checksum.
+- The reset keeps zones and cameras, since the detection app's camera settings name them; the test accounts copy ADMIN's password hash, so no password is in the file.
+
+### 2026-12-02
+
+- The demo accounts are added by a separate script instead of the reset script, which deletes everything and gives the test accounts ADMIN's password, which can't go in a spreadsheet.
+- The demo accounts share the password `Demo@2026` and aren't asked to change it, so a demo works the same way every time; the script and the spreadsheet say to delete or deactivate them afterwards.
+- Demo codes start with `DEMO-` so they can't clash with codes the app suggests (`WRK-48213`); the consent time is set at creation, as the New Account form does.
+- The violation wipe deletes appeal tickets first, since they point at violations; it finds violation notices by kind and by their `/violations/` link, and keeps frozen scores of locked months, which are final for pay.
+- The spreadsheet was built in a temporary Python environment in the scratchpad, rather than installing a package into the system Python.
+
 ## How the work was checked
 
 ### 2026-11-04
@@ -531,6 +710,33 @@ These came from the request to check every user error, and the developer hasn't 
 - Local version: built and started with `scripts/local.sh`, sample data loaded and checked in the database, 5 roles signed in over HTTP and 17 pages opened, the Generate route called in the running app.
 - Report 4 diagrams: every class and method name resolved against the code; all 61 rendered by the developer; 8 images reviewed, 2 fixed and re-rendered. Not checked: every one of the 61 images, or the report in a browser.
 - The design documents were written from the code: roles and permissions from a migrated throwaway database, routes from the controllers, operations from the public methods, jobs from `JobScheduler` and `SiteJobs`, report sheets from `MonthlyReportWorkbook`. The package diagram was redrawn from the imports after the first draft was too tidy. Every relative link was checked.
+
+### 2026-11-30
+
+- Morning: Docker wasn't reachable, so only tests without a database ran (sign-in provider, translations, sign-in limiter). The database tests ran in the developer's CI, which found the three failures fixed at 10:13 and 10:40.
+- After 11:16, every ERP change compiled and `TranslationsTest` passed; the page tests (Team search, shift attendance, alert text, dismiss, report key, appeal photo, Correct form) were left to CI. `ViolationAlertTextTest` ran.
+- Evening: the job and workflow tests passed with Docker running; the check against the old code was stopped by the developer.
+- Not checked: the new pages in a browser.
+
+### 2026-12-01
+
+- Full suite after V28: 423 of 424; the failing test was shown to fail without the change too, then fixed (`SrsTicketRulesTest`, 23 of 23).
+- V29 and the card: full suite 426, then 427, with no failures.
+- The 1.2.10 flow was tested on production by the developer with SQL: the re-run 00:00 job reported `told=1`.
+- V30: full suite 429 of 430; the failing home page test fixed and run alone; after the overtime-only change, `SrsShiftsAndJobsTest` (23), `ShiftAttendanceTest` (22) and `AutoCloseCheckInTest` (7) passed.
+- V31: full suite 435 of 435, after fixing 10 failing tests.
+- Not checked: V30 and V31 on production, and the badge and ticket pages in a browser.
+- Time off: full suite 437 of 437 after the names and V32, then 438 of 438 after V33. In the detection app the 6 new tests passed.
+- Webcam: the translation, page and account tests passed. The design hook flagged an empty `<img>`, which was replaced. The local build for a browser check was stopped at the developer's request.
+- Reset script: run twice on the local database after bringing it to V33.
+- Review fixes: `SrsShiftsAndJobsTest` (24), `AccountPagesTest` (12), `AutoCloseCheckInTest` (7), `OneAdminAccountTest` (5) and `TranslationsTest` (3) passed. The full suite wasn't run again, and the JavaScript changes only had a syntax check.
+- Not checked: the time off form and the webcam in a browser or with a real webcam, the scanner rule with a real camera, and the reset script on Supabase.
+
+### 2026-12-02
+
+- Demo accounts: run twice on the local database (V33): the first run created all six accounts and the team, the second changed nothing. The team got no work area locally, because every local area already belonged to Team A or B. Spring's `BCryptPasswordEncoder` 7.0.0 accepted the hash for `Demo@2026` and refused a wrong password. The spreadsheet was read back.
+- Violation wipe: run twice on the local database: 11 violations, 1 appeal ticket and 33 notices removed, then nothing; 5 other tickets, 89 shifts and 27 visits left.
+- Not checked: either script on Supabase, and signing in with a demo account in the app.
 
 ## Problems during the work
 
@@ -655,7 +861,73 @@ These came from the request to check every user error, and the developer hasn't 
 | Four class diagrams didn't render: line breaks in labels, aliases with spaces | Fixed in the generator for every diagram |
 | The domain overview was unreadable and two labels overlapped in the account lifecycle | Redrawn and re-rendered |
 
+### 2026-11-30
+
+| Problem | Outcome |
+|---|---|
+| Docker wasn't reachable from WSL, and `JAVA_HOME` wasn't set | Ran tests without a database; the rest ran in CI |
+| Taking the photo off New Account broke `FacePhotoCleanupTest` | Fixed |
+| The frame rule broke two tests, one missed because the search only looked for `manager` and `leader` variables | Fixed, then every test that creates a shift was checked |
+| A connection error cut off one reply at 15:56 | The work was finished in the next reply |
+| The 22:07 fix to the 1.2.10 notice was lost; only its test was in the working tree the next morning | Fixed again on 1 December (V28) |
+
+### 2026-12-01
+
+| Problem | Outcome |
+|---|---|
+| Docker Desktop wasn't running | Started from WSL |
+| A `Timestamp` would have changed the date format in the notice | Kept `OffsetDateTime` with a row mapper |
+| The ticket test from `a570f26` compared seconds with minutes | Compared to the minute |
+| The developer's first SQL test inserted nothing, and Supabase shows no rows for a `DELETE` | Queries to check `job_run` and the visit, `RETURNING` on the delete |
+| V29 and the HSE-on-PPE-only change went against SRS (5) | Undone in V30 and the ticket changes |
+| The first `visit_end()` let a second regular shift hide a forgotten check-out | Limited to overtime shifts |
+| A Vietnamese text was missing for a new error, and the htmx option rendered with a line break | Translation added; the test matches the rendered option |
+| A cached entity in a `@Transactional` test made the home page stale | The page is loaded once, after flagging |
+| Removing `TICKET_CREATE` from the Admin broke the ticket queue (it listed categories through the new-ticket method) and tests that assumed two Admins or an Admin opening tickets | The queue has its own category list; those tests updated |
+| The usage limit stopped the session at about 14:40 | Continued at 14:54 |
+| The leave request is SRS 1.2.12, not 1.2.11 as asked | Pointed out, and 1.2.12 was used |
+| Calling the visit list's early badge "not approved" would have been wrong, since it ignores time off | Its old wording kept |
+| English category names come from the database, not the message files | V32 |
+| A privilege check in the V33 test aborted the test transaction | The privilege is checked directly |
+| The detection app's `.venv` is a Windows one | pytest ran through its Windows Python |
+| `test_default_rescan_window_is_5_minutes` fails in the detection app because local settings set 120 s | Unrelated to the change; left as it is |
+| The detection repo already had the developer's uncommitted changes in `engine.py`, `capture.py`, `app.js` and `test_frame_age.py` | Not touched |
+| The screenshot tool can't sign in, and the local Docker build took too long | Stopped at the developer's request; no browser check |
+| The local database was at V27 | V28 to V33 applied by hand, with Flyway history rows added locally only |
+| The review asked to change V30 and V31, which are pushed | V34 for V30; the V31 comments skipped |
+
+### 2026-12-02
+
+| Problem | Outcome |
+|---|---|
+| Docker Desktop wasn't running | Started from WSL; the local database container was started for the tests |
+| A query passed through `sh -c` lost its `$$` quoting | The queries were sent through a file |
+| `openpyxl` wasn't installed, and the system Python refuses `pip install` | A temporary virtual environment in the scratchpad |
+| The scratchpad's transcript script had been cleared | Written again |
+| A few progress lines aren't in the session record | Left out of the transcript, as its header says |
+
 ## Open items
+
+- Run `scripts/demo-accounts.sql` on Supabase after the reset, add face photos for the demo workers, and delete or deactivate the demo accounts after the defense. Keep `docs/demo-accounts.xlsx` out of git if the GitHub repository is public, since it holds the shared password.
+- Before running `scripts/wipe-violations.sql`, clear the detection app's failed and pending violations; afterwards empty the `evidence-photos` bucket (and appeal photos in `ticket-photos`).
+- ADR-023 and `docs/deployment.md` still describe Render's free tier, though the service has been on Starter since 29 November.
+- The local `steelsight-local-db` container is running again: `docker stop steelsight-local-db`.
+- Push, so Render runs V32 to V34. Then run `scripts/reset-and-seed-test-data.sql` (or only its reset part) in the Supabase SQL editor, and empty the `face-photos`, `ticket-photos` and `evidence-photos` buckets, keeping ADMIN's photo. After a reset without the test data, create team leaders, then teams, then workers.
+- The detection app's scanner rule and ADR-124 aren't committed, and the same files have the developer's earlier uncommitted changes.
+- A worker who leaves early with no time off request gets no check-out. If the Admin approves their Missing check-out explanation, the check-out is set to the shift end and they are paid in full. The user guide tells the Admin to reject it, but nothing enforces this.
+- Decide who resolves tickets that the retired Admins created or had in progress (review comment on V31); a V35 could apply the rule.
+- Check in a browser and on a phone: the time off form and its pre-filled times, the "Left early (not approved)" column header on team attendance, and the webcam with a real camera.
+- `docs/user-guide.md` (line 64) still offers Admin as a role when creating an account.
+- The SRS still says "leave request" and "early leave", by choice; the Timetable has no Request leave button (1.2.12 step 1), and `TicketService.leave()` accepts an overtime shift.
+- The local `steelsight-local-db` container may still be running: `docker stop steelsight-local-db`.
+- On deploy, V31 (`73ad687`) deactivates every Admin account but ADMIN; the reset script then deletes them. V30 and the ticket changes (`51ec280`) deploy with it.
+- Update the SRS (5) draft for one Admin account (it says "Another Admin will handle it" and lets the Admin open requests), the team leader frame rule (3.2.10), and the 1.2.11 Zalo message, which sends a count rather than a list.
+- Report 4 still says HSE Officers handle PPE disputes and safety concerns.
+- Decide how the Admin recovers a lost or hacked password: an emailed reset link or OTP (needs an email provider; check Render allows SMTP), and a reset from a Render setting.
+- Decide whether "To review" after the explanation period should become "Not explained" and "Explanation rejected", and whether unexplained shifts go into the 07:00 summary.
+- The Vietnamese `notice.PENDING_OVERTIME_LIST` says "giờ" (hours) for a number of records.
+- Check in a browser: the Team search, the shift page's attendance, the Dismiss dialog, the appeal photo, the Correct form from a ticket, the "No check-out" badge and the ticket HSE forms.
+- Report 4's "IAM create account" diagram still shows the face photo stored at creation.
 
 - Nothing from 24 or 25 November is committed: the bot commands, the two review fixes, V24, V25, V26 (vest tables, burst alerts and the team late tolerance removed, zone codes), V27 (team leaders see their own violations), the rewritten `docs/database-design.md`, the new design documents and the logs, along with V23 from 23 November.
 - Report 4 is rebuilt around 61 PlantUML figures in `Report4_Software_Design_Document.md`. Look through every figure, then carry the text and images into `Report4_Software Design Document.docx`; after a code change, rerun `scripts/report4_diagrams.py`, `scripts/render-diagrams.sh` and `scripts/report4_build.py`. The PlantUML jar is in a temporary folder; keep a copy, or use Docker or an installed `plantuml`.

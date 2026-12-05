@@ -1,5 +1,5 @@
 """SafetyMonitor (SRS BR-41 .. BR-45, BR-47): reminder at 1.5 s, violation after 10 s / 3 s, 60 s cooldown,
-one violation for both items, and the face only as a suggestion."""
+one violation per missing item, and the face only as a suggestion."""
 import pytest
 
 from steelsight.core.domain import ViolationType
@@ -68,11 +68,19 @@ def test_seeing_the_item_once_resets_the_timer(mon):
     assert len(run(m, 6.0, 6.0, helmet=True, vest=False)) == 1
 
 
-def test_both_missing_is_one_violation(mon, cfg):
-    cfg(VEST_MISSING_SECONDS=10.0)
+def test_both_missing_is_two_violations(mon):
     m, _ = mon
+    viols = run(m, 0.0, 10.0, vest=False)              # default timers: vest at 3 s, hard hat at 10 s
+    assert [v.violation_type for v in viols] == [ViolationType.MISSING_VEST, ViolationType.MISSING_HELMET]
+
+
+def test_both_timers_ending_together_still_give_two_violations_and_one_sentence(mon, cfg):
+    cfg(VEST_MISSING_SECONDS=10.0)                     # deliberately not SRS BR-45's single record
+    m, sp = mon
     viols = run(m, 0.0, 10.0, vest=False)
-    assert [v.violation_type for v in viols] == [ViolationType.MISSING_BOTH]   # BR-45
+    assert [v.violation_type for v in viols] == [ViolationType.MISSING_HELMET, ViolationType.MISSING_VEST]
+    assert len({v.id for v in viols}) == 2 and all(v.spoken for v in viols)
+    assert sp.said[1:] == [speech_text(ViolationType.MISSING_BOTH, "Khu B", "W007")]
 
 
 def test_same_person_same_item_waits_for_the_cooldown(mon):

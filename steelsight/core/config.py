@@ -190,6 +190,7 @@ SYNC_RETRY_MAX_SECONDS = 60.0      # lỗi tạm thời: thử lại với backo
 REFERENCE_REFRESH_SECONDS = 300.0  # nạp lại camera / gallery khuôn mặt
 CLOSE_STALE_INTERVAL_SECONDS = 600.0   # gọi close_stale_check_ins() theo chu kỳ
 ENROLL_POLL_SECONDS = 30.0         # quét face_embedding PENDING
+TIME_OFF_REFRESH_SECONDS = 30.0    # nạp lại ca có yêu cầu nghỉ phép (máy quét cho chấm công ra sớm)
 # CSDL ERP cho đồng bộ (ghi check-in / vi phạm) VÀ màn hình cổng (/gate), LUÔN bằng vai trò hạn chế
 # steelsight_detection (ADR-004). Dùng STEELSIGHT_DB_URL nếu có; không thì ghép từ 3 biến dưới
 # (giống .env.example của ERP) -> mật khẩu có ký tự đặc biệt không phải mã hoá vào URL.
@@ -319,6 +320,7 @@ _OVERRIDABLE = {
     "reference_refresh_seconds": "REFERENCE_REFRESH_SECONDS",
     "close_stale_interval_seconds": "CLOSE_STALE_INTERVAL_SECONDS",
     "enroll_poll_seconds": "ENROLL_POLL_SECONDS",
+    "time_off_refresh_seconds": "TIME_OFF_REFRESH_SECONDS",
     "gate_line_margin": "GATE_LINE_MARGIN",
     "gate_identify_seconds": "GATE_IDENTIFY_SECONDS",
     "gate_repeat_seconds": "GATE_REPEAT_SECONDS",

@@ -94,14 +94,14 @@ def build_report(day: Optional[str] = None, storage=None) -> Optional[str]:
         ws[f"A{r}"].font = bold
 
     headers = ["STT", "Thời gian", "Loại vi phạm", "Mức độ", "Camera / Vị trí",
-               "Người #", "Độ tin cậy", "Bằng chứng"]
+               "Người", "Độ tin cậy", "Bằng chứng"]
     header_row = 7
     for col, h in enumerate(headers, start=1):
         c = ws.cell(row=header_row, column=col, value=h)
         c.fill = head_fill
         c.font = head_font
         c.alignment = center
-    widths = [6, 20, 20, 16, 22, 10, 12, 30]
+    widths = [6, 20, 20, 16, 22, 24, 12, 30]
     for col, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(col)].width = w
 
@@ -118,7 +118,7 @@ def build_report(day: Optional[str] = None, storage=None) -> Optional[str]:
         ws.cell(row=r, column=3, value=_TYPE_LABEL.get(row.get("type"), row.get("type"))).alignment = left
         ws.cell(row=r, column=4, value=_SEV_LABEL.get(row.get("severity"), row.get("severity"))).alignment = center
         ws.cell(row=r, column=5, value=row.get("location") or "").alignment = left
-        ws.cell(row=r, column=6, value=row.get("person_id")).alignment = center
+        ws.cell(row=r, column=6, value=row.get("worker_name") or "Chưa xác định").alignment = center
         ws.cell(row=r, column=7, value=f"{round(float(row.get('confidence') or 0) * 100)}%").alignment = center
 
         ev = row.get("evidence_path")

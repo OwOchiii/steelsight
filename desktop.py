@@ -113,6 +113,11 @@ class _GateWindow:
 
 
 def main():
+    debug = "--debug" in sys.argv[1:]          # debug.bat: console kèm file:dòng của từng việc
+    if debug:
+        from steelsight.core import debug_console
+        debug_console.install()
+
     import cv2
     from steelsight.core import config
     cv2.setNumThreads(max(1, int(config.OPENCV_NUM_THREADS)))
@@ -126,7 +131,7 @@ def main():
     # log_config=None: KHÔNG để uvicorn cấu hình logging (formatter của nó gọi
     # stdout.isatty() -> lỗi trên bản .exe windowed). App vẫn chạy bình thường.
     server = uvicorn.Server(uvicorn.Config(
-        app, host="127.0.0.1", port=port, log_level="warning", log_config=None))
+        debug_console.trace_requests(app) if debug else app, host="127.0.0.1", port=port, log_level="warning", log_config=None))
 
     # Thử mở CỬA SỔ NATIVE (pywebview). Nếu thiếu webview / thiếu WebView2 / thiếu
     # Visual C++/.NET -> KHÔNG lỗi cả app, mà tự MỞ TRÌNH DUYỆT mặc định (vẫn chạy đủ).

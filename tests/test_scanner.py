@@ -214,6 +214,51 @@ def test_rescans_before_the_shift_ends_are_ignored_then_it_checks_out(kiosk, cfg
     assert out.items[-1][0] == "gate_out"
 
 
+def test_with_a_time_off_request_it_checks_out_before_the_shift_ends(kiosk, cfg):
+    """Đã gửi Xin nghỉ phép cho ca (chờ duyệt hoặc đã duyệt): chấm công ra sớm, Admin quyết sau trên ERP."""
+    cfg(SHIFT_CHECKIN_EARLY_MINUTES=60.0, SHIFT_CHECKIN_LATE_MINUTES=5.0, SCANNER_TOGGLE_SECONDS=60.0)
+    k, log, out = kiosk
+    now = datetime.now()
+    start, end = now - timedelta(hours=3), now + timedelta(hours=1)
+    with_shift(k, start, end)
+    k.has_time_off = lambda uid, shift: uid == 7 and shift == (start, end)
+    log.append({"user_id": 7, "direction": "in", "ts": start - timedelta(minutes=10)})
+
+    evs = stand(k, 0.0, 1.0)
+    assert [e["direction"] for e in evs] == ["out"]
+    assert evs[0]["attendance"] is True and evs[0]["early"] is True
+    assert out.items[-1][0] == "gate_out"
+
+
+def test_without_a_time_off_request_it_still_waits_and_asks_the_erp_again(kiosk, cfg):
+    cfg(SHIFT_CHECKIN_EARLY_MINUTES=60.0, SHIFT_CHECKIN_LATE_MINUTES=5.0, SCANNER_TOGGLE_SECONDS=60.0)
+    k, log, out = kiosk
+    k.bus = bus = FakeBus()
+    rechecks = []
+    k.recheck_time_off = lambda: rechecks.append(1)
+    now = datetime.now()
+    start, end = now - timedelta(hours=3), now + timedelta(hours=1)
+    with_shift(k, start, end)
+    k.has_time_off = lambda uid, shift: False
+    log.append({"user_id": 7, "direction": "in", "ts": start - timedelta(minutes=10)})
+
+    assert stand(k, 0.0, 1.0) == []
+    assert [p["reason"] for kind, p in bus.events if kind == "gate_rescan"] == ["shift"]
+    assert rechecks == [1] and out.items == []
+
+
+def test_an_ordinary_check_out_after_the_shift_is_not_early(kiosk, cfg):
+    cfg(SHIFT_CHECKIN_EARLY_MINUTES=60.0, SHIFT_CHECKIN_LATE_MINUTES=5.0)
+    k, log, out = kiosk
+    now = datetime.now()
+    start, end = now - timedelta(hours=4), now - timedelta(minutes=1)
+    with_shift(k, start, end)
+    k.has_time_off = lambda uid, shift: True
+    log.append({"user_id": 7, "direction": "in", "ts": start - timedelta(minutes=10)})
+    evs = stand(k, 0.0, 1.0)
+    assert [e["direction"] for e in evs] == ["out"] and evs[0]["early"] is False
+
+
 def test_a_new_shift_window_checks_in_again_even_without_a_check_out(kiosk, cfg):
     cfg(SHIFT_CHECKIN_EARLY_MINUTES=60.0, SHIFT_CHECKIN_LATE_MINUTES=5.0)
     k, log, out = kiosk

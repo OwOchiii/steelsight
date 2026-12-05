@@ -6,7 +6,9 @@ Khuôn mặt được xác nhận (FACE_CONFIRM_HITS lần khớp, BR-28) -> quy
   - đang trong khung vào ca (SHIFT_CHECKIN_EARLY_MINUTES = 60 phút trước giờ bắt đầu tới
     SHIFT_CHECKIN_LATE_MINUTES = 5 phút sau) -> CHẤM CÔNG VÀO ca đó;
   - đã chấm công vào một ca: quét lại TRƯỚC giờ hết ca -> bỏ qua, màn hình cổng báo "chưa hết ca, chấm
-    công ra từ HH:MM"; từ giờ hết ca -> CHẤM CÔNG RA;
+    công ra từ HH:MM"; từ giờ hết ca -> CHẤM CÔNG RA. Ngoại lệ: người đã gửi yêu cầu nghỉ phép cho ca đó
+    trên ERP (chờ duyệt hoặc đã duyệt, has_time_off) được CHẤM CÔNG RA SỚM ngay; nghỉ phép có lương,
+    không lương hay về sớm không phép là Admin quyết trên ERP;
   - không có ca / ngoài khung giờ vào ca -> lượt VÀO / RA thường (không nói "chấm công"), đảo vào <-> ra
     như trước: quét lại chưa đủ SCANNER_TOGGLE_SECONDS -> bỏ qua, báo giờ được quét lại.
 Mọi lượt vẫn gửi ERP như cũ (lượt thường = lượt ra vào không gắn ca; ERP tự gắn ca theo giờ, BR-30).
@@ -32,6 +34,8 @@ class ScannerMonitor(GateMonitor):
                          local_log=local_log, snapshot_dir=snapshot_dir, repeats=repeats)
         self.last_event = last_event        # uid -> lượt cuối hôm nay {"direction", "ts"} | None
         self.shifts_of: Callable[[int], list] = lambda uid: []   # uid -> [(bắt đầu, kết thúc)] giờ máy
+        self.has_time_off: Callable[[int, tuple], bool] = lambda uid, shift: False  # có yêu cầu nghỉ phép
+        self.recheck_time_off: Callable[[], None] = lambda: None   # chặn ra sớm -> nạp lại từ ERP ngay
 
     # ------------------------------------------------------------------
     def process(self, tracked: List[Tuple[BBox, int]], identities: Dict[int, dict],
@@ -128,6 +132,8 @@ class ScannerMonitor(GateMonitor):
                 return {"action": "in", "shift": open_shift}       # sang ca mới (vd ca chiều)
             if current:
                 if now_dt < current[1]:
+                    if self._time_off(uid, current):
+                        return {"action": "out", "shift": current, "early": True}
                     return {"action": "wait", "reason": "shift", "last_direction": "in",
                             "last_ts": last_ts, "until": current[1], "shift": current}
                 return {"action": "out", "shift": current}
@@ -151,6 +157,7 @@ class ScannerMonitor(GateMonitor):
                 return None
             p["direction"], p["shift"] = plan["action"], plan["shift"]
             p["attendance"] = plan["shift"] is not None
+            p["early"] = bool(plan.get("early"))
         elapsed = now - p["t"]
         if p["direction"] == "in" and not timed_out:
             if (self._needs_ppe() and not (p["helmet_seen"] and p["vest_seen"])
@@ -169,8 +176,9 @@ class ScannerMonitor(GateMonitor):
         last_dir = plan["last_direction"] if plan["last_direction"] in ("in", "out") else "in"
         shift = plan["shift"]
         if plan["reason"] == "shift":
+            self.recheck_time_off()
             self._system(f"{self.place()}: {name} đã chấm công vào lúc {last:%H:%M} — chưa hết ca, "
-                         f"chấm công ra từ {again:%H:%M}")
+                         f"chấm công ra từ {again:%H:%M} (về sớm: gửi Xin nghỉ phép trên ERP rồi quét lại)")
         else:
             self._system(f"{self.place()}: {name} đã quét lúc {last:%H:%M} — "
                          f"có thể quét lại từ {again:%H:%M} để đổi vào/ra")
@@ -182,6 +190,13 @@ class ScannerMonitor(GateMonitor):
             "next_direction": "out" if last_dir == "in" else "in", "again_time": f"{again:%H:%M}",
             "shift_start": f"{shift[0]:%H:%M}" if shift else None,
             "shift_end": f"{shift[1]:%H:%M}" if shift else None})
+
+    def _time_off(self, uid: int, shift: tuple) -> bool:
+        try:
+            return bool(self.has_time_off(uid, shift))
+        except Exception as e:
+            print(f"[Scanner] đọc yêu cầu nghỉ phép lỗi: {e}")
+            return False
 
     def _finish(self, pid: int):
         self._pending.pop(pid, None)

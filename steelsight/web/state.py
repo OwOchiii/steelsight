@@ -172,6 +172,8 @@ class AppState:
             s.code_of = self.gallery.code_of
             s.name_of = self.gallery.name_of
             s.shifts_of = self.reference.shifts_of
+            s.has_time_off = self.reference.has_time_off
+            s.recheck_time_off = self.erp.refresh_time_off_now
             s.place = lambda cam=cam: self.place_of(cam)
             s.speaker = self.speaker
             return s

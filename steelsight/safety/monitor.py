@@ -7,7 +7,8 @@ Luật an toàn THEO THỜI GIAN cho mỗi người đang track, mỗi camera (S
     -> vi phạm; chỉ cần THẤY lại 1 lần là đồng hồ về 0 (BR-43);
   - cùng người được track + cùng món thiếu + cùng camera chỉ ghi lại sau VIOLATION_COOLDOWN_SECONDS
     (60s, BR-44);
-  - thiếu cả hai -> MỘT vi phạm MISSING_BOTH (ERP: NO_HARD_HAT_AND_VEST, BR-45).
+  - thiếu cả hai -> HAI vi phạm riêng, MISSING_HELMET và MISSING_VEST (chủ ý khác SRS BR-45, vốn
+    muốn một dòng NO_HARD_HAT_AND_VEST); cùng lúc thì loa chỉ đọc MỘT câu gộp.
 
 Người vi phạm KHÔNG được quyết định ở đây: khuôn mặt khớp (>= FACE_MATCH_THRESHOLD) chỉ là GỢI Ý
 kèm độ giống (BR-47); HSE xác nhận người, người lạ hoặc bỏ qua trên ERP (BR-48). Loa vẫn đọc tên
@@ -164,12 +165,9 @@ class SafetyMonitor:
             if not flags:
                 continue
 
-            if len(flags) == 2:
-                vtype = ViolationType.MISSING_BOTH
-            elif flags[0] == "vest":
-                vtype = ViolationType.MISSING_VEST
-            else:
-                vtype = ViolationType.MISSING_HELMET
+            # Mỗi món thiếu là một vi phạm riêng, kể cả khi hai đồng hồ hết cùng lúc.
+            vtypes = [ViolationType.MISSING_HELMET if f == "helmet" else ViolationType.MISSING_VEST
+                      for f in flags]
 
             # ---- gợi ý người (BR-47): khuôn mặt đã xác nhận trên camera này, kèm độ giống
             face = identities.get(pid) or {}
@@ -178,21 +176,22 @@ class SafetyMonitor:
             score = face.get("score") if wid else None
 
             self.cooldowns.mark(keys, flags, now)
-            conf = self._confidence(vtype, person_violations.get(pid, {}))
-            ev_path = None
-            if evidence_saver and frame_bgr is not None:
-                ev_path = evidence_saver(frame_bgr, bbox, vtype, self.location, pid)
-
             spoken = self.quiet          # camera cổng: trình duyệt cũng không đọc
             if self.speaker is not None:
-                spoken = self.speaker.say(speech_text(vtype, self.location, name))
-            new.append(Violation(
-                id=str(uuid.uuid4()), violation_type=vtype, confidence=conf,
-                timestamp=datetime.now(), bbox=bbox, location=self.location, person_id=pid,
-                evidence_path=ev_path, worker_id=wid, worker_name=name,
-                subject_type="suggested" if wid else "unknown",
-                identity_source="face" if wid else "none", spoken=spoken,
-                suggestion_similarity=float(score) if score is not None else None))
+                said = ViolationType.MISSING_BOTH if len(vtypes) == 2 else vtypes[0]
+                spoken = self.speaker.say(speech_text(said, self.location, name))
+            for vtype in vtypes:
+                ev_path = None
+                if evidence_saver and frame_bgr is not None:
+                    ev_path = evidence_saver(frame_bgr, bbox, vtype, self.location, pid)
+                new.append(Violation(
+                    id=str(uuid.uuid4()), violation_type=vtype,
+                    confidence=self._confidence(vtype, person_violations.get(pid, {})),
+                    timestamp=datetime.now(), bbox=bbox, location=self.location, person_id=pid,
+                    evidence_path=ev_path, worker_id=wid, worker_name=name,
+                    subject_type="suggested" if wid else "unknown",
+                    identity_source="face" if wid else "none", spoken=spoken,
+                    suggestion_similarity=float(score) if score is not None else None))
 
         self._cleanup(now)
         return new
@@ -211,13 +210,7 @@ class SafetyMonitor:
     @staticmethod
     def _confidence(vtype: ViolationType, boxes: Dict[ViolationType, float]) -> float:
         """Confidence THẬT của box NoHelmet/NoVest nếu có; luật thời gian thuần -> ngưỡng YOLO."""
-        if vtype == ViolationType.MISSING_HELMET:
-            c = boxes.get(ViolationType.MISSING_HELMET, 0.0)
-        elif vtype == ViolationType.MISSING_VEST:
-            c = boxes.get(ViolationType.MISSING_VEST, 0.0)
-        else:
-            c = min(boxes.get(ViolationType.MISSING_HELMET, 0.0),
-                    boxes.get(ViolationType.MISSING_VEST, 0.0))
+        c = boxes.get(vtype, 0.0)
         return float(c) if c > 0 else float(config.CONFIDENCE_THRESHOLD)
 
     def _cleanup(self, now: float):

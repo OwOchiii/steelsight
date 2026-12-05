@@ -166,6 +166,11 @@ SELECT user_id, start_at, end_at FROM shift
 WHERE status <> 'CANCELLED' AND end_at > now() - interval '1 day' AND start_at < now() + interval '1 day'
 ORDER BY start_at
 """
+# Ca có yêu cầu nghỉ phép đang chờ hoặc đã duyệt (hàm ERP V33, không đọc bảng ticket): máy quét cho những
+# người này chấm công ra trước giờ hết ca. Duyệt có lương / không lương / từ chối là việc của Admin.
+SQL_REF_TIME_OFF = """
+SELECT s.user_id, s.start_at, s.end_at FROM shift s WHERE s.id IN (SELECT time_off_shift_ids())
+"""
 SQL_REF_CAMERAS = ("SELECT c.camera_code, c.id, c.zone_id, z.name "
                    "FROM camera c JOIN zone z ON z.id = c.zone_id")
 _SQL_REF_GALLERY = """
@@ -218,6 +223,7 @@ class ErpReference:
     def __init__(self):
         self.cameras: Dict[str, dict] = {}       # camera_code -> {id, zone_id, zone_name}
         self.shifts: Dict[int, list] = {}        # user_id -> [(bắt đầu, kết thúc)] giờ máy, không múi giờ
+        self.time_off: Dict[int, set] = {}       # user_id -> {(bắt đầu, kết thúc)} ca có yêu cầu nghỉ phép
         self.loaded_at: float = 0.0
 
     def has_camera(self, code: str) -> bool:
@@ -226,6 +232,13 @@ class ErpReference:
     def zone_of(self, code) -> Optional[str]:
         """Tên khu vực ERP của camera (theo mã camera); None khi chưa nạp / không có trên ERP."""
         return (self.cameras.get(str(code or "").strip()) or {}).get("zone_name")
+
+    def has_time_off(self, user_id, shift) -> bool:
+        """Người này đã gửi yêu cầu nghỉ phép (chờ duyệt hoặc đã duyệt) cho ca (bắt đầu, kết thúc) chưa."""
+        try:
+            return tuple(shift) in self.time_off.get(int(user_id), set())
+        except (TypeError, ValueError):
+            return False
 
     def shifts_of(self, user_id) -> list:
         """Ca (không huỷ) của người này từ hôm qua tới ngày mai, theo giờ bắt đầu."""
@@ -247,7 +260,8 @@ class ErpSync:
         self._conn = None
         self._stop = threading.Event()
         self._threads: List[threading.Thread] = []
-        self._due = {"ref": 0.0, "stale": 0.0, "enroll": 0.0}
+        self._due = {"ref": 0.0, "stale": 0.0, "enroll": 0.0, "time_off": 0.0}
+        self._time_off_supported = True  # ERP trước V33 không có time_off_shift_ids()
         self._gallery_has_name = True
         self._retry_delay = 1.0
         self._buckets_ok: set = set()    # bucket đã kiểm tra / tạo trong lần chạy này
@@ -280,6 +294,11 @@ class ErpSync:
     def refresh_now(self):
         self._due["ref"] = 0.0
         self._due["enroll"] = 0.0      # xử lý luôn ảnh đăng ký PENDING, không đợi ENROLL_POLL_SECONDS
+        self.outbox.wake()
+
+    def refresh_time_off_now(self):
+        """Máy quét vừa chặn một lượt ra sớm: nạp lại ngay, người vừa gửi yêu cầu nghỉ phép quét lại là được."""
+        self._due["time_off"] = 0.0
         self.outbox.wake()
 
     def status(self) -> dict:
@@ -476,6 +495,11 @@ class ErpSync:
             conn.commit()
             if n:
                 print(f"[ERP] close_stale_check_ins đóng {n} lượt")
+        if self._time_off_supported and now >= self._due["time_off"]:
+            self._due["time_off"] = now + float(config.TIME_OFF_REFRESH_SECONDS)
+            time_off = self._time_off_rows(conn)
+            if time_off is not None:
+                self.ref.time_off = time_off
         if self.embedder is not None and now >= self._due["enroll"]:
             self._due["enroll"] = now + float(config.ENROLL_POLL_SECONDS)
             self.process_enrolments(conn)
@@ -519,6 +543,32 @@ class ErpSync:
         for uid, start, end in rows:
             shifts.setdefault(int(uid), []).append((_local(start), _local(end)))
         return shifts
+
+    def _time_off_rows(self, conn) -> Optional[Dict[int, set]]:
+        """Ca có yêu cầu nghỉ phép theo người, giờ máy. None = đọc lỗi -> giữ bản cũ."""
+        try:
+            with conn.cursor() as cur:
+                cur.execute(SQL_REF_TIME_OFF)
+                rows = cur.fetchall()
+            conn.commit()
+        except Exception as e:
+            if is_transient_db_error(e):
+                raise
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            if "time_off_shift_ids" in str(e):
+                self._time_off_supported = False
+                print("[ERP] ERP chưa có time_off_shift_ids() (cần migration V33): "
+                      "máy quét không cho ai chấm công ra trước giờ hết ca")
+            else:
+                print(f"[ERP] không đọc được yêu cầu nghỉ phép: {e}")
+            return None
+        time_off: Dict[int, set] = {}
+        for uid, start, end in rows:
+            time_off.setdefault(int(uid), set()).add((_local(start), _local(end)))
+        return time_off
 
     def _gallery_rows(self, conn, cur):
         """Embedding READY kèm họ tên; vai trò chưa được GRANT full_name -> chỉ mã nhân viên."""

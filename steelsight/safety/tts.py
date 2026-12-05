@@ -28,6 +28,13 @@ def _mci(cmd: str) -> int:
         return -1
 
 
+def _log(msg: str):
+    try:
+        print(f"[TTS] {msg}")
+    except (UnicodeError, OSError):
+        pass                    # stdout không in được tiếng Việt -> không được làm chết thread loa
+
+
 class Speaker:
     def __init__(self):
         self._q: "queue.Queue[str]" = queue.Queue(maxsize=6)
@@ -94,6 +101,7 @@ class Speaker:
 
     # ------------------------------------------------------------------ worker
     def _run(self):
+        """Lấy từng câu trong hàng đợi và đọc ra loa, lần lượt."""
         while not self._stop.is_set():
             try:
                 text = self._q.get(timeout=0.5)
@@ -104,11 +112,15 @@ class Speaker:
             ok = False
             path = self._mp3_for(text)
             if path:
+                _log(f'đang đọc: "{text}"')
                 ok = self._play_mp3(path)
             if not ok:
+                _log(f'đang đọc bằng giọng Windows (SAPI): "{text}"')
                 ok = self._speak_sapi(text)
             if ok:
                 self.spoken_count += 1
+            else:
+                _log(f'KHÔNG đọc được: "{text}" ({self.last_error})')
 
     def _mp3_for(self, text: str) -> Optional[str]:
         key = hashlib.sha1(f"{config.TTS_VOICE}|{text}".encode("utf-8")).hexdigest()[:20]

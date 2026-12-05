@@ -9,6 +9,7 @@ Facts for day-to-day work on the detection app, taken from the code. For explana
 | First install (Windows) | `setup.bat` |
 | First install (Ubuntu) | `bash setup.sh` |
 | Desktop window (Windows) | `run.bat`, or `.venv\Scripts\python desktop.py` |
+| Desktop window plus a debug console (Windows) | `debug.bat`, which shows the file, line and function behind each message |
 | Browser, for development | `python run.py`, which opens `http://127.0.0.1:8765` |
 | Build TensorRT engine for this GPU | `python scripts/build_engine.py` |
 | Package as `.exe` | `build_exe.ps1`, which builds `dist\SteelSightAI\SteelSightAI.exe` |
