@@ -343,15 +343,14 @@ def test_start_discards_burst_alerts_and_telegram_messages_of_the_old_app(erp, m
 
 def test_gate_payload_carries_the_missing_ppe(engine, cfg):
     from steelsight.gate.monitor import GateLine, GateMonitor
-    from steelsight.people.identity import LinkBook
     cfg(GATE_LINE_MARGIN=0.02, GATE_IDENTIFY_SECONDS=8.0, GATE_REPEAT_SECONDS=30.0,
         GATE_REQUIRE_PPE=True, GATE_PPE_WAIT_SECONDS=5.0)
     items = []
     out = type("O", (), {"put": lambda self, kind, payload, lane="db", event_id=None: items.append(payload)})()
     g = GateMonitor(0, "Gate", "CAM-GATE", GateLine((0.5, 0.0), (0.5, 1.0), inside=(0.8, 0.5)),
-                    LinkBook(engine), outbox=out)
+                    outbox=out)
     for k, x in enumerate([200, 450, 700]):
-        g.process([((x - 50, 300, x + 50, 900), 1)], {1: {"worker_id": "7", "score": 0.6}}, {}, None,
+        g.process([((x - 50, 300, x + 50, 900), 1)], {1: {"worker_id": "7", "score": 0.6}}, None,
                   k * 0.1, frame_size=(1000, 1000), ppe_by_pid={1: {"vest": 0.9}})
-    g.process([((650, 300, 750, 900), 1)], {}, {}, None, 8.5, frame_size=(1000, 1000))   # PPE wait over
+    g.process([((650, 300, 750, 900), 1)], {}, None, 8.5, frame_size=(1000, 1000))   # PPE wait over
     assert items[0]["missing_ppe"] == ["helmet"]

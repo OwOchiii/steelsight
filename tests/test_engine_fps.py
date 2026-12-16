@@ -52,7 +52,7 @@ def test_stream_encoder_keeps_only_latest_job():
     enc = engine_mod.StreamEncoder(3, FakeDetector(), sink)
     try:
         frame = np.zeros((90, 160, 3), np.uint8)
-        enc.submit(frame, [], [], {}, {}, {})
+        enc.submit(frame, [], [], {}, {})
         assert done.wait(5)
         assert got[0] == (3, b"\xff\xd8")                 # JPEG magic
     finally:
@@ -98,7 +98,7 @@ def test_face_gets_full_res_frame_and_scaled_boxes(monkeypatch):
     gate_calls = []
 
     class Gate:
-        def process(self, tracked, identities, vest_info, frame, now, ppe_by_pid=None):
+        def process(self, tracked, identities, frame, now, ppe_by_pid=None):
             gate_calls.append((frame.shape, tracked, identities))
     eng._gates[0] = Gate()
 

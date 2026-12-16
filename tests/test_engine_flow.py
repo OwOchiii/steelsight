@@ -4,7 +4,6 @@ import numpy as np
 from steelsight.core.domain import Detection, ViolationType
 from steelsight.engine import Engine, EventBus
 from steelsight.gate.monitor import GateLine, GateMonitor
-from steelsight.people.identity import LinkBook
 from steelsight.safety.monitor import CooldownBook, SafetyMonitor
 from steelsight.vision.tracker import SimpleTracker
 
@@ -48,11 +47,10 @@ class FakeOutbox:
         self.items.append(kind)
 
 
-def build(engine_db, cfg, cameras, face_on_ppe=True):
+def build(cfg, cameras, face_on_ppe=True):
     cfg(HELMET_MISSING_SECONDS=0.0, VEST_MISSING_SECONDS=100.0, SAFETY_MIN_PERSON_PX=10,
         GATE_LINE_MARGIN=0.02, GATE_IDENTIFY_SECONDS=8.0, TTS_ENABLED=False, ALARM_SOUND=False,
         FACE_ON_PPE_CAMERAS=face_on_ppe)
-    links = LinkBook(engine_db)
     out = FakeOutbox()
     sent = []
     face = FakeFace()
@@ -61,7 +59,7 @@ def build(engine_db, cfg, cameras, face_on_ppe=True):
         if cam.get("role") != "gate":
             return None
         return GateMonitor(i, cam["name"], cam["code"], GateLine.from_config(cam["gate_line"]),
-                           links, outbox=out)
+                           outbox=out)
 
     eng = Engine(cameras, FakeDetector(), FakeStorage(), EventBus(), face=face,
                  gate_factory=gate_factory, on_violation=sent.append)
@@ -75,7 +73,7 @@ def build(engine_db, cfg, cameras, face_on_ppe=True):
         if g is not None:
             g.check_ppe = False                    # as Engine.start(): the gate doesn't look at PPE
             eng._gates[i] = g
-    return eng, face, out, sent, links
+    return eng, face, out, sent
 
 
 CAMS = [
@@ -98,12 +96,11 @@ def walk_through_gate(eng):
     return frame, len(steps)
 
 
-def test_gate_camera_checks_in_and_zone_camera_suggests_the_face(engine, cfg):
-    eng, face, out, sent, links = build(engine, cfg, CAMS)
+def test_gate_camera_checks_in_and_zone_camera_suggests_the_face(cfg):
+    eng, face, out, sent = build(cfg, CAMS)
     frame, n = walk_through_gate(eng)
     assert face.calls == [0] * n
     assert "gate_in" in out.items
-    assert links.list() == []                      # CR-01: no vest link is made at the gate
 
     eng._process(1, frame, [person(400), Detection(1, "NoHelmet", 0.77, (370, 200, 430, 260))])
     assert face.calls[-1] == 1                     # BR-47: face is compared on the PPE camera too
@@ -116,8 +113,8 @@ def test_gate_camera_checks_in_and_zone_camera_suggests_the_face(engine, cfg):
     assert eng.storage.rows[-1] is v
 
 
-def test_ppe_camera_without_face_matching_reports_no_suggestion(engine, cfg):
-    eng, face, out, sent, links = build(engine, cfg, CAMS, face_on_ppe=False)
+def test_ppe_camera_without_face_matching_reports_no_suggestion(cfg):
+    eng, face, out, sent = build(cfg, CAMS, face_on_ppe=False)
     frame, n = walk_through_gate(eng)
     eng._process(1, frame, [person(400), Detection(1, "NoHelmet", 0.77, (370, 200, 430, 260))])
     assert face.calls == [0] * n                   # face ran on the gate only
@@ -125,8 +122,8 @@ def test_ppe_camera_without_face_matching_reports_no_suggestion(engine, cfg):
     assert v.worker_id is None and v.suggestion_similarity is None and v.identity_source == "none"
 
 
-def test_a_gate_camera_reports_no_violation_and_keeps_only_person_boxes(engine, cfg):
-    eng, face, out, sent, links = build(engine, cfg, CAMS)
+def test_a_gate_camera_reports_no_violation_and_keeps_only_person_boxes(cfg):
+    eng, face, out, sent = build(cfg, CAMS)
     drawn = []
     eng._encoders[0] = type("Enc", (), {"submit": lambda self, frame, dets, *rest: drawn.append(dets)})()
     frame = np.zeros((1000, 1000, 3), np.uint8)
@@ -138,8 +135,8 @@ def test_a_gate_camera_reports_no_violation_and_keeps_only_person_boxes(engine, 
     assert drawn and all(d.cls_id == 4 for dets in drawn for d in dets)   # only the person box is drawn
 
 
-def test_the_gate_checks_in_without_waiting_for_a_helmet_or_vest(engine, cfg):
-    eng, face, out, sent, links = build(engine, cfg, CAMS)
+def test_the_gate_checks_in_without_waiting_for_a_helmet_or_vest(cfg):
+    eng, face, out, sent = build(cfg, CAMS)
     cfg(GATE_REQUIRE_PPE=True, GATE_PPE_WAIT_SECONDS=30.0)
     frame = np.zeros((1000, 1000, 3), np.uint8)
     for x in range(200, 721, 20):                  # no helmet, no vest: still checked in at once

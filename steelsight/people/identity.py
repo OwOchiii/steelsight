@@ -7,29 +7,25 @@ Danh tính lấy từ ERP:
                full_name (GRANT ERP V13), thiếu thì employee_code. Mã nhân viên giữ riêng
                (code_of) cho các bản ghi gửi ERP.
   GalleryCache: bản sao gallery trên đĩa (bảng face_cache) -> mở app khi mất mạng vẫn có gallery.
-  LinkBook   : liên kết áo <-> công nhân ĐANG hoạt động (bảng cục bộ active_links). Cổng ghi khi
-               vào / xoá khi ra; đồng bộ lại từ ppe_linking của ERP khi outbox đã trống.
 """
-import threading
-from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
-from sqlalchemy import delete, insert, or_, select
+from sqlalchemy import delete, insert, select
 
 from steelsight.core import db
-from steelsight.erp.mapping import vest_key
 
 EMB_DIM = 512
 
 
 class ErpGallery:
+    """Khuôn mặt đã đăng ký, giữ trong RAM để so khớp nhanh."""
     def __init__(self):
-        self._vecs = np.zeros((0, EMB_DIM), dtype=np.float32)
-        self._ids: List[str] = []
+        self._vecs = np.zeros((0, EMB_DIM), dtype=np.float32)  # bảng N x 512, mỗi dòng một khuôn mặt
+        self._ids: List[str] = []  # worker_id của từng dòng trong _vecs
         self._names: Dict[str, str] = {}         # tên hiển thị (họ tên, hoặc mã nếu thiếu)
         self._codes: Dict[str, str] = {}         # employee_code
-        self.loaded_at: Optional[float] = None
+        self.loaded_at: Optional[float] = None  # lúc đồng bộ (time.time()), None = chưa nạp
         self.source = "none"                     # none | erp | cache (offline)
 
     def set_rows(self, rows, source: str = "erp", loaded_at: Optional[float] = None):
@@ -61,6 +57,11 @@ class ErpGallery:
         self.source = source
 
     def match(self, embedding) -> Optional[Tuple[str, str, float]]:
+        """Tìm người giống nhất. embedding = 512 số của mặt vừa thấy.
+
+        Trả (worker_id, tên, độ giống), vd ("7", "Nguyễn Văn An", 0.62); None = gallery rỗng.
+        KHÔNG xét ngưỡng: người gọi tự so với FACE_MATCH_THRESHOLD.
+        """
         vecs, ids, names = self._vecs, self._ids, self._names
         if vecs.shape[0] == 0 or embedding is None:
             return None
@@ -129,121 +130,3 @@ class GalleryCache:
         rows = [(uid, code, full, np.frombuffer(blob, dtype=np.float32).copy())
                 for uid, code, full, blob, _ in found]
         return rows, (max(r[4] for r in found) if found else None)
-
-
-class LinkBook:
-    def __init__(self, engine=None):
-        self._engine = engine or db.get_engine()
-        self._t = db.active_links
-        self._lock = threading.Lock()
-        self._by_key: Dict[str, dict] = {}       # vest_key -> info
-        self._by_user: Dict[int, str] = {}       # user_id -> vest_key
-        self._load()
-
-    def _load(self):
-        with self._engine.connect() as c:
-            rows = c.execute(select(self._t)).mappings().all()
-        with self._lock:
-            self._by_key, self._by_user = {}, {}
-            for r in rows:
-                self._put_locked(dict(r))
-
-    def _put_locked(self, info: dict):
-        k = vest_key(info["vest_code"])
-        if not k:
-            return
-        self._by_key[k] = info
-        self._by_user[int(info["user_id"])] = k
-
-    @staticmethod
-    def _public(info: dict) -> dict:
-        return {"worker_id": str(info["user_id"]), "user_id": int(info["user_id"]),
-                "name": info.get("employee_code") or str(info["user_id"]),
-                "vest_code": info["vest_code"], "link_id": info.get("link_id"),
-                "link_event_id": info.get("link_event_id"),
-                "linked_at": info["linked_at"].isoformat()
-                if isinstance(info.get("linked_at"), datetime) else info.get("linked_at")}
-
-    # ------------------------------------------------------------------ tra cứu
-    def worker_for(self, vest_number) -> Optional[dict]:
-        k = vest_key(vest_number)
-        if not k:
-            return None
-        with self._lock:
-            info = self._by_key.get(k)
-            return self._public(info) if info else None
-
-    def link_of_user(self, user_id: int) -> Optional[dict]:
-        with self._lock:
-            k = self._by_user.get(int(user_id))
-            info = self._by_key.get(k) if k else None
-            return self._public(info) if info else None
-
-    def list(self) -> List[dict]:
-        with self._lock:
-            items = [self._public(i) for i in self._by_key.values()]
-        return sorted(items, key=lambda r: r["linked_at"] or "")
-
-    @property
-    def count(self) -> int:
-        return len(self._by_key)
-
-    # ------------------------------------------------------------------ thay đổi
-    def link(self, vest_code: str, user_id: int, employee_code: str,
-             link_event_id: Optional[str], at: datetime, link_id: Optional[int] = None):
-        """1 áo = 1 người, 1 người = 1 áo: xoá liên kết xung đột rồi ghi mới."""
-        user_id = int(user_id)
-        k = vest_key(vest_code)
-        with self._lock:
-            with self._engine.begin() as c:
-                stale = [v["vest_code"] for kk, v in self._by_key.items()
-                         if kk == k or int(v["user_id"]) == user_id]
-                if stale:
-                    c.execute(delete(self._t).where(or_(self._t.c.vest_code.in_(stale),
-                                                        self._t.c.user_id == user_id)))
-                else:
-                    c.execute(delete(self._t).where(self._t.c.user_id == user_id))
-                info = {"vest_code": vest_code, "user_id": user_id,
-                        "employee_code": employee_code, "link_id": link_id,
-                        "link_event_id": link_event_id, "linked_at": at}
-                c.execute(insert(self._t).values(**info))
-            for kk in [kk for kk, v in self._by_key.items()
-                       if kk == k or int(v["user_id"]) == user_id]:
-                self._by_key.pop(kk, None)
-            self._by_user = {u: kk for u, kk in self._by_user.items()
-                             if u != user_id and kk != k}
-            self._put_locked(info)
-
-    def unlink_user(self, user_id: int) -> Optional[str]:
-        user_id = int(user_id)
-        with self._lock:
-            k = self._by_user.pop(user_id, None)
-            info = self._by_key.pop(k, None) if k else None
-            with self._engine.begin() as c:
-                c.execute(delete(self._t).where(self._t.c.user_id == user_id))
-        return info["vest_code"] if info else None
-
-    def seed(self, rows):
-        """Thay toàn bộ bằng liên kết đang hoạt động của ERP:
-        rows [(link_id, event_id, vest_code, user_id, employee_code, linked_at)]."""
-        infos = []
-        seen_users, seen_keys = set(), set()
-        for link_id, event_id, vest_code, user_id, code, linked_at in rows:
-            k = vest_key(vest_code)
-            if not k or k in seen_keys or int(user_id) in seen_users:
-                continue
-            seen_keys.add(k)
-            seen_users.add(int(user_id))
-            if isinstance(linked_at, datetime) and linked_at.tzinfo is not None:
-                linked_at = linked_at.astimezone().replace(tzinfo=None)
-            infos.append({"vest_code": vest_code, "user_id": int(user_id),
-                          "employee_code": code, "link_id": link_id,
-                          "link_event_id": event_id, "linked_at": linked_at})
-        with self._lock:
-            with self._engine.begin() as c:
-                c.execute(delete(self._t))
-                if infos:
-                    c.execute(insert(self._t), infos)
-            self._by_key, self._by_user = {}, {}
-            for info in infos:
-                self._put_locked(info)

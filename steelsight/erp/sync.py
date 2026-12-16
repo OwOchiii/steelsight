@@ -249,26 +249,34 @@ class ErpReference:
 
 
 class ErpSync:
+    """Thread nền nối app với ERP: gửi outbox lên, kéo camera / khuôn mặt / ca làm về."""
     def __init__(self, outbox, reference: ErpReference, *,
                  on_gallery: Optional[Callable[[List[tuple]], None]] = None,
                  embedder: Optional[Callable] = None, bus=None):
+        """outbox     : hàng đợi sự kiện chờ gửi
+        reference  : ErpReference — nơi cất camera, ca làm, nghỉ phép kéo về
+        on_gallery : hàm nhận danh sách khuôn mặt mới (AppState._gallery_from_erp)
+        embedder   : hàm đổi ảnh đăng ký thành 512 số (FaceService.embed_photo)
+        bus        : EventBus
+        """
         self.outbox = outbox
         self.ref = reference
         self.on_gallery = on_gallery     # rows (user_id, employee_code, full_name|None, [512 float])
         self.embedder = embedder         # (img_bgr, user_id) -> (vec|None, error|None)
         self.bus = bus
-        self._conn = None
+        self._conn = None  # kết nối PostgreSQL; None = chưa nối / đã mất
         self._stop = threading.Event()
-        self._threads: List[threading.Thread] = []
+        self._threads: List[threading.Thread] = []  # thread erp-sync
+        # việc định kỳ -> giờ chạy kế tiếp (0.0 = chạy ngay)
         self._due = {"ref": 0.0, "stale": 0.0, "enroll": 0.0, "time_off": 0.0}
         self._time_off_supported = True  # ERP trước V33 không có time_off_shift_ids()
-        self._gallery_has_name = True
-        self._retry_delay = 1.0
+        self._gallery_has_name = True  # False = ERP không cho đọc họ tên, dùng mã nhân viên
+        self._retry_delay = 1.0  # mất mạng: chờ 1, 2, 4... giây, tối đa SYNC_RETRY_MAX_SECONDS
         self._buckets_ok: set = set()    # bucket đã kiểm tra / tạo trong lần chạy này
         self.state = "off"               # off | connecting | online | offline
-        self.last_error = ""
-        self.last_sync_at: Optional[float] = None
-        self.synced_count = 0
+        self.last_error = ""  # lỗi gần nhất, hiện ở Cài đặt
+        self.last_sync_at: Optional[float] = None  # lúc gửi thành công gần nhất
+        self.synced_count = 0  # số sự kiện đã gửi từ lúc mở app
 
     # ------------------------------------------------------------------ vòng đời
     def start(self):
@@ -342,6 +350,7 @@ class ErpSync:
 
     # ------------------------------------------------------------------ làn db
     def _db_loop(self):
+        """Vòng lặp của thread: kết nối -> việc định kỳ (_timers) -> gửi hàng đợi (_drain_db) -> chờ."""
         while not self._stop.is_set():
             if not config.erp_configured():
                 self.state = "off"
@@ -371,6 +380,7 @@ class ErpSync:
             self.outbox.wait(1.0)
 
     def _drain_db(self, conn, budget: int = 100):
+        """Gửi lần lượt tối đa budget sự kiện, cũ trước mới sau. conn = kết nối PostgreSQL."""
         for _ in range(budget):
             item = self.outbox.head("db")
             if item is None:
@@ -406,7 +416,10 @@ class ErpSync:
             self.last_error = ""
 
     def apply(self, conn, item: dict):
-        """Áp 1 sự kiện trong MỘT transaction (commit ở đây). Public để test với CSDL thật."""
+        """Áp 1 sự kiện trong MỘT transaction (commit ở đây). Public để test với CSDL thật.
+
+        item = kết quả Outbox.head(). Gọi _violation / _gate_in / _gate_out tuỳ item["kind"].
+        """
         kind, p, eid = item["kind"], item["payload"], item["event_id"]
         if kind == "vest_fix":
             return                      # bản cũ: sửa số áo — ERP không còn liên kết áo (CR-01)
@@ -418,6 +431,7 @@ class ErpSync:
         conn.commit()
 
     def _upload(self, local_path: Optional[str], obj: Optional[str]):
+        """Tải ảnh local_path trên máy lên Supabase Storage tại đường dẫn obj. Thiếu ảnh thì bỏ qua."""
         if not obj or not local_path or not os.path.isfile(local_path):
             return
         if not config.erp_storage_ready():
@@ -435,6 +449,7 @@ class ErpSync:
             return cur.fetchone() is not None
 
     def _violation(self, conn, p: dict, eid: str):
+        """Ghi một dòng vào bảng violation của ERP. p = payload từ violation_rows(); eid = event_id."""
         if self._exists(conn, "violation", eid):
             return
         self._upload(p.get("local_snapshot"), p.get("snapshot_path"))
@@ -452,6 +467,7 @@ class ErpSync:
             raise PermanentError(f"mã camera '{p.get('camera_code')}' không có trong bảng camera")
 
     def _gate_in(self, conn, p: dict, eid: str):
+        """Ghi một dòng check_in. p = payload "gate_in" từ GateMonitor._commit_in; eid = event_id."""
         if self._exists(conn, "check_in", eid):
             return
         self._upload(p.get("local_snapshot"), p.get("snapshot_path"))
@@ -467,6 +483,7 @@ class ErpSync:
                 "note": p.get("note"), "event_id": eid})
 
     def _gate_out(self, conn, p: dict, eid: str):
+        """Điền giờ ra vào dòng check_in đang mở của người đó. p = payload "gate_out"."""
         params = {"at": p["at"], "user_id": int(p["user_id"])}
         with conn.cursor() as cur:
             cur.execute(SQL_CHECK_OUT, params)
@@ -483,6 +500,7 @@ class ErpSync:
 
     # ------------------------------------------------------------------ định kỳ
     def _timers(self, conn):
+        """Chạy các việc định kỳ đã tới giờ (xem self._due)."""
         now = time.time()
         if now >= self._due["ref"]:
             self._due["ref"] = now + float(config.REFERENCE_REFRESH_SECONDS)
@@ -505,6 +523,7 @@ class ErpSync:
             self.process_enrolments(conn)
 
     def refresh_reference(self, conn):
+        """Kéo camera, khuôn mặt và ca làm từ ERP về."""
         with conn.cursor() as cur:
             cur.execute(SQL_REF_CAMERAS)
             cams = {code: {"id": cid, "zone_id": zid, "zone_name": zname}
@@ -587,6 +606,7 @@ class ErpSync:
         return cur.fetchall()
 
     def process_enrolments(self, conn):
+        """Xử lý ảnh đăng ký đang PENDING trên ERP: tải ảnh -> 512 số -> READY, hoặc FAILED kèm lý do."""
         with conn.cursor() as cur:
             cur.execute(SQL_PENDING_FACES)
             rows = cur.fetchall()

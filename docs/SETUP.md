@@ -179,8 +179,7 @@ Photos go to Supabase Storage:
 Since the SRS of 23/11/2026 (CR-01) the app doesn't read vest numbers or link vests to workers. A
 violation in a work zone carries the face the camera matched, if any, as a **suggestion**; the HSE
 Officer confirms the person in the ERP and picks from the zone's team when there is no suggestion.
-The old marker script (`scripts/make_vest_markers.py`) and `steelsight/people/vest.py` are no longer
-wired into the app.
+The old marker script and vest-reading code were deleted on 13/12/2026 (ADR-123).
 
 ## 5. Run
 

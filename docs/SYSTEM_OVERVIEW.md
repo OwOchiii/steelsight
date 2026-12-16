@@ -179,7 +179,7 @@ All events go through one lane, `db` (`violation`, `gate_in`, `gate_out`), sent 
 5. **Old settings files.** A `settings.json` saved by an older version may still hold `snapshot_bucket: detection-snapshots` or `scanner_toggle_seconds: 15`; those values override the new defaults until changed.
 6. **The daily Excel report** still leaves out the suggested person.
 7. **Camera-offline alerts** are still never sent.
-8. **Old vest code** (`people/vest.py`, `scripts/make_vest_markers.py`, the `LinkBook` table) is no longer wired in and can be deleted.
+8. **Old vest code** was deleted on 13/12/2026 (ADR-123). The unused columns `violations.vest_number` and `gate_events.vest_code` remain so old local databases still open.
 9. **Login checks are off** (section 9).
 10. **Not run in this session with real cameras and GPU.** The engine, gate and sync logic are covered by tests and by the integration check against the ERP schema. A walk-through at the real gate is still needed to tune the line margin and timings.
 

@@ -21,11 +21,11 @@ This document describes how the code in `steelsight/` is built: modules, threads
 | | `safety/monitor.py` | `SafetyMonitor` (SRS timer rules), `CooldownBook`, Vietnamese sentences |
 | | `gate/monitor.py`, `gate/scanner.py` | `GateLine` (geometry), `GateMonitor` (line crossing: check-in, check-out), `ScannerMonitor` (face kiosk, BR-29) |
 | Identity | `faceid.py` | `FaceRecognizer` (InsightFace), `FaceService` (track voting; `embed_photo` for ERP enrolment) |
-| | `identity.py` | `ErpGallery` (READY embeddings from the ERP), `GalleryCache` (offline copy), `LinkBook` (old vest links; no longer written) |
+| | `identity.py` | `ErpGallery` (READY embeddings from the ERP), `GalleryCache` (offline copy) |
 | ERP | `erp/mapping.py` | Pure mapping to ERP rows: types (one `NO_HARD_HAT_AND_VEST` for both), 0 to 100 confidence, box %, suggestion similarity 0 to 1, stable event IDs |
 | | `erp/outbox.py` | `Outbox` (SQLite queue, lane `db`; old `api`/`tg` rows are discarded at start), `SyncGate` (only queues while sync is on) |
 | | `erp/sync.py` | `ErpSync` (psycopg handlers, reference refresh, enrolment, `close_stale_check_ins`), `StorageClient` |
-| Persistence | `db.py` | Local SQLite engine and tables (violations, gate_events, active_links, outbox), add-column migration |
+| Persistence | `db.py` | Local SQLite engine and tables (violations, gate_events, outbox, face_cache), add-column migration |
 | | `storage.py` | `Storage`: violation rows, evidence JPEGs, gate log |
 | | `config.py` | Defaults, `settings.json` overrides, `.env` secrets, paths, cameras, models, disk |
 | Background services | `tts.py`, `alarm.py`, `maintenance.py`, `report.py`, `reporter.py` | Speech, beep, evidence retention, Excel report, central reporting |
@@ -58,7 +58,7 @@ This document describes how the code in `steelsight/` is built: modules, threads
 - **Latest frame only.** Capture threads overwrite one slot. The engine processes a camera only when its frame `version` has changed, so a slow pass never builds a backlog.
 - **The web layer polls.** `/stream/{i}` reads `engine.frame(i)` about 20 times a second and sends only new versions. `/ws` calls `bus.since(seq)` every 0.5 s. No asyncio queues cross threads.
 - **Gallery swaps are atomic.** `ErpGallery.set_rows` builds new arrays and assigns them in one step, so `match()` never sees a half-updated gallery.
-- **One local SQLAlchemy engine.** `db.get_engine()` (SQLite) is created once, under a lock. `Storage`, `LinkBook` and `Outbox` each open short transactions. The ERP connection (psycopg) is used only by the `erp-sync` thread.
+- **One local SQLAlchemy engine.** `db.get_engine()` (SQLite) is created once, under a lock. `Storage`, `GalleryCache` and `Outbox` each open short transactions. The ERP connection (psycopg) is used only by the `erp-sync` thread.
 - **Failures stay local.** Every per-camera step in `Engine._process`, and every model call, is wrapped in `try/except`. An error is printed and that step returns an empty result, so the video keeps streaming.
 
 ## 3. Realtime engine (`engine.py`)
@@ -174,7 +174,6 @@ A new track starts with `last_helmet` and `last_vest` set to the moment it first
 ### 7.2 `ErpGallery` (`identity.py`)
 
 - **`ErpGallery.set_rows([(user_id, employee_code, full_name, vector)])`** builds a normalised N × 512 matrix and swaps it in atomically. `match()` is one matrix product. `GalleryCache` keeps a copy on disk so the gate works after an offline start.
-- `LinkBook` and `people/vest.py` (EasyOCR and ArUco vest numbers) are still in the code but no longer wired in (SRS CR-01).
 
 ### 7.3 `GateLine`, `GateMonitor` and `ScannerMonitor` (`gate/`)
 
@@ -203,7 +202,6 @@ WAL mode. `migrate()` runs `create_all` and then adds missing columns, so old fi
 | --- | --- | --- |
 | `violations` | `id` (UUID), `ts`, `type`, `severity`, `confidence` (0 to 1), `location` (camera name), `person_id`, `evidence_path`, `worker_id`, `worker_name`, `vest_number`, `subject_type`, `identity_source`, `camera_code` | Dashboard history and the Excel report |
 | `gate_events` | `event_id` PK, `ts`, `direction`, `user_id`, `employee_code`, `vest_code` (always empty now), `camera`, `face_score`, `snapshot_path`, `note` | Check-in tab, kiosk IN/OUT decision, `on_site` count |
-| `active_links` | `vest_code` PK, `user_id` unique, `employee_code`, `link_id`, `link_event_id`, `linked_at` | Old vest links; no longer written |
 | `outbox` | `seq` PK, `event_id` unique, `lane`, `kind`, `payload` (JSON), `created_at`, `status` (pending, done or failed), `attempts`, `next_try`, `last_error`, `done_at` | ERP queue |
 
 ### 8.2 Outbox semantics (`outbox.py`)

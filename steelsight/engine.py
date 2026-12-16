@@ -33,11 +33,16 @@ class EventBus:
     """Hàng đợi sự kiện có số thứ tự — client (WS) tự nhớ seq đã đọc tới đâu."""
 
     def __init__(self, maxlen: int = 400):
-        self._events: deque = deque(maxlen=maxlen)
-        self._seq = 0
+        self._events: deque = deque(maxlen=maxlen)  # [(seq, {"kind": ..., ...})], đầy thì bỏ sự kiện cũ nhất
+        self._seq = 0  # số thứ tự sự kiện mới nhất, chỉ tăng
         self._lock = threading.Lock()
 
     def push(self, kind: str, payload: dict):
+        """Thêm một sự kiện để màn hình nhận qua WebSocket.
+
+        kind    : loại sự kiện: "violation" | "gate" | "gate_rescan" | "system" | "alert" | "export"
+        payload : dict nội dung, vd {"name": "An", "again_time": "10:03"}
+        """
         with self._lock:
             self._seq += 1
             self._events.append((self._seq, {"kind": kind, **payload}))
@@ -47,6 +52,11 @@ class EventBus:
         return self._seq
 
     def since(self, last_seq: int) -> Tuple[int, List[dict]]:
+        """Lấy các sự kiện mới hơn last_seq.
+
+        last_seq : số thứ tự cuối cùng người gọi đã đọc
+        Trả      : (seq mới nhất, [sự kiện]) — lần sau truyền lại seq này
+        """
         with self._lock:
             out = [e for s, e in self._events if s > last_seq]
             return self._seq, out
@@ -60,10 +70,10 @@ class StreamEncoder:
     """
 
     def __init__(self, cam_index: int, detector, sink):
-        self.cam_index = cam_index
-        self.detector = detector
+        self.cam_index = cam_index  # số thứ tự camera, 0..n-1
+        self.detector = detector  # chỉ để render hỏi màu / class của box
         self.sink = sink                  # sink(cam_index, jpeg_bytes)
-        self._job = None
+        self._job = None  # việc mới nhất: tuple các đối số của submit(); None = rảnh
         self.age_ms = None                # tuổi frame (từ lúc capture đọc được) khi JPEG xong
         self._cv = threading.Condition()
         self._stop = False
@@ -72,6 +82,11 @@ class StreamEncoder:
         self._thread.start()
 
     def submit(self, *job):
+        """Giao một frame để vẽ và nén JPEG; trả về ngay, không chờ.
+
+        job = (frame, detections, tracked, person_violations, identities, read_at)
+              cùng ý nghĩa với các biến trong Engine._process(); read_at = lúc camera đọc được frame.
+        """
         with self._cv:
             self._job = job               # đè việc cũ chưa làm -> không bao giờ tồn đọng
             self._cv.notify()
@@ -91,10 +106,10 @@ class StreamEncoder:
                     return
                 job, self._job = self._job, None
             try:
-                frame, detections, tracked, person_violations, identities, vest_info, *rest = job
+                frame, detections, tracked, person_violations, identities, *rest = job
                 read_at = rest[0] if rest else 0.0
                 drawn = render.draw_frame(frame, detections, tracked, person_violations,
-                                          self.detector, identities, vest_info,
+                                          self.detector, identities,
                                           out_width=int(config.STREAM_WIDTH))
                 ok, buf = cv2.imencode(".jpg", drawn,
                                        [cv2.IMWRITE_JPEG_QUALITY, int(config.STREAM_JPEG_QUALITY)])
@@ -107,12 +122,32 @@ class StreamEncoder:
 
 
 def _scale_box(b, s: float):
+    """Nhân toạ độ box với s. b = (x1, y1, x2, y2); s = 2.0 đổi từ frame nhỏ sang frame gốc gấp đôi."""
     return (int(b[0] * s), int(b[1] * s), int(b[2] * s), int(b[3] * s))
 
 
 class Engine:
+    """Người điều phối: lấy frame từ mọi camera, đưa qua YOLO, rồi giao kết quả cho từng bộ phận.
+
+    Các dict bên dưới đều có khoá là i = số thứ tự camera (0..n-1), vd self._trackers[0] là
+    tracker của camera đầu tiên. Đọc theo thứ tự: start() -> _loop() -> _process().
+    """
     def __init__(self, cameras: List[dict], detector: Detector, storage, bus: EventBus,
                  face=None, speaker=None, gate_factory=None, on_violation=None, place_of=None):
+        """Chỉ cất các bộ phận vào self; camera và thread chưa chạy cho tới start().
+
+        cameras      : danh sách từ data/cameras.json, vd
+                       [{"name": "CAM-01", "id": "CAM-7968", "source": "rtsp://...", "code": "CAM-01",
+                         "role": "scanner" | "gate" | "zone", "gate_line": {...}}]
+        detector     : model YOLO dùng chung cho mọi camera
+        storage      : records.storage.Storage — ghi SQLite + ảnh bằng chứng
+        bus          : EventBus — báo sự kiện cho màn hình
+        face         : people.faceid.FaceService, hoặc None = không nhận diện mặt
+        speaker      : safety.tts.Speaker, hoặc None = không đọc loa
+        gate_factory : hàm (i, cam) -> GateMonitor | ScannerMonitor | None (None = camera khu vực)
+        on_violation : hàm (Violation) -> None, gọi sau khi lưu cục bộ; thực tế là AppState._to_erp
+        place_of     : hàm (cam) -> tên khu vực để hiện / đọc loa
+        """
         self.cameras = cameras
         self.detector = detector
         self.storage = storage
@@ -124,27 +159,28 @@ class Engine:
         self.on_violation = on_violation   # callback(Violation) -> đẩy vào outbox ERP
         # (cam, i) -> tên nơi hiện trên thông báo vi phạm / đọc ở loa; mặc định tên camera.
         self._place_of = place_of
-        self._gates: Dict[int, object] = {}
+        self._gates: Dict[int, object] = {}  # i -> GateMonitor / ScannerMonitor; camera khu vực KHÔNG có mục
         self._cooldowns = CooldownBook()   # cooldown 60s theo người được track trên từng camera (BR-44)
 
-        self._caps: Dict[int, CaptureWorker] = {}
-        self._trackers: Dict[int, SimpleTracker] = {}
-        self._safety: Dict[int, SafetyMonitor] = {}
-        self._last_version: Dict[int, int] = {}
+        self._caps: Dict[int, CaptureWorker] = {}  # i -> thread đọc camera
+        self._trackers: Dict[int, SimpleTracker] = {}  # i -> bộ gán ID cho từng người (pid)
+        self._safety: Dict[int, SafetyMonitor] = {}  # i -> luật thiếu mũ / áo
+        self._last_version: Dict[int, int] = {}  # i -> version frame đã xử lý (tránh làm lại frame cũ)
         self._read_at: Dict[int, float] = {}     # lúc capture đọc được frame đang xử lý (đo trễ)
-        self._last_encode: Dict[int, float] = {}
+        self._last_encode: Dict[int, float] = {}  # i -> lần gửi vẽ JPEG gần nhất (giới hạn STREAM_FPS_CAP)
         self._frames: Dict[int, Tuple[int, bytes]] = {}     # version, jpeg
-        self._encoders: Dict[int, StreamEncoder] = {}
-        self._stats: Dict[int, dict] = {}
-        self._fps_t0: Dict[int, float] = {}
-        self._fps_n: Dict[int, int] = {}
-        self._fps: Dict[int, float] = {}
+        self._encoders: Dict[int, StreamEncoder] = {}  # i -> thread vẽ + nén JPEG
+        self._stats: Dict[int, dict] = {}  # i -> {"online", "fps", "persons", "violations", ...} cho màn hình
+        self._fps_t0: Dict[int, float] = {}  # i -> mốc bắt đầu đếm FPS
+        self._fps_n: Dict[int, int] = {}  # i -> số frame đã đếm từ mốc đó
+        self._fps: Dict[int, float] = {}  # i -> FPS xử lý tính được
 
-        self._stop = threading.Event()
-        self._thread: Optional[threading.Thread] = None
+        self._stop = threading.Event()  # set() = yêu cầu _loop dừng
+        self._thread: Optional[threading.Thread] = None  # thread đang chạy _loop
 
     # ------------------------------------------------------------------
     def place_of(self, cam: dict, i: int) -> str:
+        """Tên nơi đặt camera. cam = một mục trong cameras; i chỉ dùng khi camera không có tên."""
         name = cam.get("name") or f"Camera {i + 1}"
         if self._place_of is None:
             return name
@@ -154,6 +190,7 @@ class Engine:
             return name
 
     def start(self):
+        """Tạo đủ bộ phận cho từng camera, rồi chạy _loop trên thread riêng."""
         self._stop.clear()
         if self.face:
             self.face.reset()     # tracker mới -> ID bắt đầu lại từ 1
@@ -186,6 +223,7 @@ class Engine:
         self._thread.start()
 
     def stop(self):
+        """Dừng vòng lặp, đóng camera và các thread vẽ."""
         self._stop.set()
         if self._thread:
             self._thread.join(timeout=3.0)
@@ -203,11 +241,13 @@ class Engine:
         self._encoders.clear()
 
     def _store_jpeg(self, cam_index: int, jpeg: bytes):
+        """StreamEncoder gọi khi vẽ xong: cất ảnh mới nhất (jpeg = bytes) của camera cam_index."""
         ver = self._frames.get(cam_index, (0, None))[0] + 1
         self._frames[cam_index] = (ver, jpeg)
 
     # ------------------------------------------------------------------ web API
     def frame(self, cam_index: int) -> Tuple[int, Optional[bytes]]:
+        """Ảnh JPEG mới nhất cho trình duyệt: (version, bytes), hoặc (-1, None) khi chưa có."""
         ver_buf = self._frames.get(cam_index)
         return ver_buf if ver_buf else (-1, None)
 
@@ -245,6 +285,12 @@ class Engine:
 
     # ------------------------------------------------------------------
     def _loop(self):
+        """Vòng lặp chính, chạy tới khi stop(): gom frame mới của các camera -> YOLO -> _process() từng camera.
+
+        pending_idx    : số thứ tự các camera có frame mới, vd [0, 2]
+        pending_frames : frame nhỏ tương ứng (đưa vào YOLO)
+        pending_full   : [(frame gốc, scale)] tương ứng (để cắt mặt cho nét)
+        """
         target_dt = 1.0 / max(1, int(config.ENGINE_TARGET_FPS))
         while not self._stop.is_set():
             t0 = time.perf_counter()
@@ -292,7 +338,25 @@ class Engine:
 
     def _process(self, i: int, frame, detections, full=None, scale: float = 1.0):
         """frame = frame đã thu nhỏ (toạ độ detections theo frame này). full/scale = frame gốc
-        và tỉ lệ gốc/nhỏ — chỉ dùng để cắt mặt cho nét."""
+        và tỉ lệ gốc/nhỏ — chỉ dùng để cắt mặt cho nét.
+
+        Đầu vào:
+        i          : số thứ tự camera
+        frame      : ảnh BGR đã thu nhỏ, mảng numpy (cao, rộng, 3)
+        detections : [Detection] YOLO tìm thấy trong frame này
+        full       : ảnh gốc chưa thu nhỏ; None = dùng luôn frame
+        scale      : rộng gốc / rộng nhỏ, vd 2560 / 1280 = 2.0
+
+        Biến trung gian (pid = track ID tạm của một người trên camera này):
+        person_bboxes     : [(x1, y1, x2, y2)] chỉ của người
+        tracked           : [(bbox, pid)], vd [((350, 200, 450, 700), 1)]
+        person_violations : {pid: {ViolationType: conf}} — box NoHelmet / NoVest gắn vào người
+        ppe_by_pid        : {pid: {"helmet": conf, "vest": conf}} — món ĐANG mang; thiếu khoá = không thấy
+        identities        : {pid: {"worker_id": "7" | None, "name", "score", "unknown", "face_bbox", "debug"}}
+        new_viols         : [Violation] vừa phát sinh ở frame này (thường rỗng)
+
+        Không trả về gì: kết quả đi ra qua storage, on_violation, bus và StreamEncoder.
+        """
         if full is None:
             full, scale = frame, 1.0
         person_cls = self.detector.person_cls_id
@@ -334,10 +398,10 @@ class Engine:
             identities=identities, frame_bgr=frame,
             evidence_saver=self.storage.save_evidence, now=now)
 
-        # Cổng: qua vạch -> check-in + liên kết áo / check-out + huỷ liên kết.
+        # Cổng: qua vạch -> check-in / check-out. Máy quét: gate/scanner.py quyết định.
         if gate is not None:
             try:
-                gate.process(tracked, identities, {}, frame, now, ppe_by_pid=ppe_by_pid)
+                gate.process(tracked, identities, frame, now, ppe_by_pid=ppe_by_pid)
             except Exception as e:
                 print(f"[Engine] cổng cam {i} lỗi: {e}")
 
@@ -388,5 +452,5 @@ class Engine:
             self._last_encode[i] = now
             enc = self._encoders.get(i)
             if enc is not None:
-                enc.submit(frame, detections, tracked, draw_viols, identities, {},
+                enc.submit(frame, detections, tracked, draw_viols, identities,
                            self._read_at.get(i, 0.0))

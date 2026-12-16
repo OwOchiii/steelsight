@@ -13,7 +13,7 @@ def test_the_encoder_measures_how_old_the_frame_is(monkeypatch):
     enc = StreamEncoder(0, detector=None, sink=lambda i, buf: got.append(buf))
     try:
         frame = np.zeros((40, 40, 3), np.uint8)
-        enc.submit(frame, [], [], {}, {}, {}, time.monotonic() - 0.25)   # read 250 ms ago
+        enc.submit(frame, [], [], {}, {}, time.monotonic() - 0.25)   # read 250 ms ago
         deadline = time.time() + 3
         while enc.age_ms is None and time.time() < deadline:
             time.sleep(0.01)

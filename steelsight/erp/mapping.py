@@ -10,7 +10,6 @@ Hàm thuần (không I/O) để test được không cần GPU / CSDL:
   - thời gian luôn có múi giờ (timestamptz).
   - số áo: chỉ dùng trên máy (ERP bỏ ppe_vest / ppe_linking, CR-01).
 """
-import re
 import uuid
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
@@ -70,12 +69,6 @@ def box_pct(bbox, width: int, height: int) -> Dict[str, Optional[float]]:
             "box_w": pct(x2 - x1, width), "box_h": pct(y2 - y1, height)}
 
 
-def vest_key(code) -> str:
-    """Khoá so khớp số áo trên máy: chỉ chữ số, bỏ số 0 đầu ('V-012' -> '12', '0' -> '0')."""
-    digits = re.sub(r"\D", "", str(code or ""))
-    return digits.lstrip("0") or ("0" if digits else "")
-
-
 def snapshot_object(kind: str, ts: datetime, event_id: str) -> str:
     """Đường dẫn object trong bucket: <kind>/<YYYY-MM-DD>/<event_id>.jpg."""
     return f"{kind}/{ts.strftime('%Y-%m-%d')}/{event_id}.jpg"
@@ -85,9 +78,14 @@ def violation_rows(*, local_id: str, local_type: str, ts: datetime, confidence: 
                    bbox, frame_size: Tuple[int, int], camera_code: str,
                    local_snapshot: Optional[str], suggested_user_id: Optional[int] = None,
                    suggestion_similarity: Optional[float] = None) -> List[Tuple[str, dict]]:
-    """
-    Một vi phạm cục bộ -> [(event_id, payload)] cho sự kiện outbox "violation" (luôn đúng 1 dòng).
+    """Một vi phạm cục bộ -> [(event_id, payload)] cho sự kiện outbox "violation" (luôn đúng 1 dòng).
     Gợi ý người chỉ gửi khi có cả mã người lẫn độ giống (0..1).
+
+    local_id       : Violation.id
+    local_type     : "missing_helmet" | "missing_vest" | ...
+    confidence     : 0..1 (gửi đi thành 0..100)
+    bbox           : pixel (gửi đi thành % khung hình); frame_size : (rộng, cao)
+    local_snapshot : đường dẫn ảnh trên máy, để tải lên sau
     """
     width, height = frame_size or (0, 0)
     obj = snapshot_object("violations", ts, local_id)

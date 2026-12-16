@@ -27,17 +27,17 @@ _LABEL_VI = {
 
 @dataclass
 class Violation:
-    id: str
-    violation_type: ViolationType
-    confidence: float
-    timestamp: datetime
-    bbox: Optional[Tuple[int, int, int, int]] = None
-    location: Optional[str] = None
-    person_id: Optional[int] = None
-    evidence_path: Optional[str] = None
+    """Một vi phạm đã được xác nhận (đủ thời gian thiếu mũ / áo). SafetyMonitor tạo ra, rồi đi tới SQLite, ERP và màn hình."""
+    id: str  # UUID tạo trên máy này, vd "3f2a..."; cũng dùng để suy ra event_id gửi ERP
+    violation_type: ViolationType  # thiếu gì: MISSING_HELMET | MISSING_VEST | ...
+    confidence: float  # 0..1, điểm box NoHelmet / NoVest; không có box đó thì = CONFIDENCE_THRESHOLD
+    timestamp: datetime  # giờ máy lúc ghi vi phạm
+    bbox: Optional[Tuple[int, int, int, int]] = None  # box NGƯỜI (x1, y1, x2, y2), pixel trên frame nhỏ
+    location: Optional[str] = None  # tên khu vực ERP, chưa có thì tên camera, vd "Khu B"
+    person_id: Optional[int] = None  # track ID tạm (pid) của tracker — KHÔNG phải mã nhân viên
+    evidence_path: Optional[str] = None  # đường dẫn ảnh bằng chứng trên đĩa; None = không lưu
     worker_id: Optional[str] = None      # GỢI Ý người (id nhân viên, khuôn mặt khớp), None = không có
     worker_name: Optional[str] = None    # tên người được gợi ý — HSE xác nhận trên ERP (BR-47, BR-48)
-    vest_number: Optional[str] = None    # bản cũ (số áo, bỏ theo CR-01): luôn None
     subject_type: Optional[str] = None   # suggested | unknown (bản cũ: worker | vest | intruder)
     identity_source: Optional[str] = None  # face | none
     spoken: bool = False                 # đã đọc TTS trên loa máy chủ (browser không đọc lại)
@@ -78,7 +78,6 @@ class Violation:
             "evidence": ev_url,
             "worker_id": self.worker_id,
             "worker_name": self.worker_name,
-            "vest_number": self.vest_number,
             "subject_type": self.subject_type,
             "identity_source": self.identity_source,
             "suggestion_similarity": (round(float(self.suggestion_similarity), 3)
@@ -89,8 +88,11 @@ class Violation:
 
 @dataclass
 class Detection:
-    """Một box nhận diện thô từ model."""
-    cls_id: int
-    name: str
-    conf: float
-    bbox: Tuple[int, int, int, int]
+    """Một box nhận diện thô từ model.
+
+    Tạo ở Detector.predict_batch(); chỉ nằm trong RAM, không ghi CSDL. Vd: Detection(4, "Person", 0.91, (350, 200, 450, 700)).
+    """
+    cls_id: int  # số thứ tự class trong model, vd 4 (xem Detector.names)
+    name: str  # tên class: Helmet | NoHelmet | Vest | NoVest | Person
+    conf: float  # YOLO chắc bao nhiêu, 0..1
+    bbox: Tuple[int, int, int, int]  # (x1, y1, x2, y2) pixel: góc trên-trái, góc dưới-phải

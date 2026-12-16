@@ -29,14 +29,22 @@ RETIRED_LANES = ("api", "tg")
 
 
 class Outbox:
+    """Hàng đợi trong SQLite: mất mạng hay tắt app thì sự kiện vẫn còn."""
     def __init__(self, engine=None):
         self._engine = engine or db.get_engine()
         self._lock = threading.Lock()
-        self._wake = threading.Event()
+        self._wake = threading.Event()  # chuông gọi thread erp-sync dậy khi có việc mới
 
     # ------------------------------------------------------------------ ghi
     def put(self, kind: str, payload: dict, lane: str = "db",
             event_id: Optional[str] = None) -> str:
+        """Xếp một sự kiện chờ gửi ERP, trả event_id.
+
+        kind     : "violation" | "gate_in" | "gate_out"
+        payload  : dict dữ liệu, lưu dạng JSON
+        lane     : luôn là "db"
+        event_id : UUID chống ghi trùng; None = tự tạo
+        """
         if lane not in LANES:
             raise ValueError(f"lane không hợp lệ: {lane}")
         event_id = event_id or str(uuid.uuid4())
@@ -50,7 +58,10 @@ class Outbox:
 
     # ------------------------------------------------------------------ đọc / cập nhật
     def head(self, lane: str, now: Optional[float] = None) -> Optional[dict]:
-        """Sự kiện pending CŨ NHẤT của làn nếu đã tới giờ thử; None nếu rỗng / đang chờ backoff."""
+        """Sự kiện pending CŨ NHẤT của làn nếu đã tới giờ thử; None nếu rỗng / đang chờ backoff.
+
+        Trả {"seq", "event_id", "kind", "payload", "attempts"}; seq = số thứ tự trong hàng đợi.
+        """
         now = time.time() if now is None else now
         with self._engine.connect() as c:
             row = c.execute(select(_T.c.seq, _T.c.event_id, _T.c.kind, _T.c.payload,
@@ -63,17 +74,20 @@ class Outbox:
                 "payload": json.loads(row.payload), "attempts": row.attempts}
 
     def mark_done(self, seq: int):
+        """Đã gửi xong sự kiện seq."""
         with self._engine.begin() as c:
             c.execute(update(_T).where(_T.c.seq == seq)
                       .values(status="done", done_at=datetime.now(), last_error=None))
 
     def mark_retry(self, seq: int, error: str, delay: float):
+        """Lỗi tạm thời (mất mạng): giữ lại, thử lại sau delay giây."""
         with self._engine.begin() as c:
             c.execute(update(_T).where(_T.c.seq == seq)
                       .values(attempts=_T.c.attempts + 1, next_try=time.time() + delay,
                               last_error=str(error)[:1000]))
 
     def mark_failed(self, seq: int, error: str):
+        """ERP từ chối dữ liệu: bỏ qua, không tự thử lại."""
         with self._engine.begin() as c:
             c.execute(update(_T).where(_T.c.seq == seq)
                       .values(status="failed", attempts=_T.c.attempts + 1,

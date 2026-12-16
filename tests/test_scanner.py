@@ -5,7 +5,6 @@ import numpy as np
 import pytest
 
 from steelsight.gate.scanner import ScannerMonitor
-from steelsight.people.identity import LinkBook
 
 FRAME = np.zeros((720, 1280, 3), np.uint8)
 BOX = (500, 100, 800, 700)
@@ -20,7 +19,7 @@ class FakeOutbox:
 
 
 @pytest.fixture
-def kiosk(engine, cfg):
+def kiosk(cfg):
     cfg(SCANNER_IDENTIFY_SECONDS=3.0, SCANNER_TOGGLE_SECONDS=300.0, GATE_REPEAT_SECONDS=30.0,
         GATE_REQUIRE_PPE=False)
     log = []
@@ -29,7 +28,7 @@ def kiosk(engine, cfg):
         mine = [e for e in log if e["user_id"] == uid]
         return {"direction": mine[-1]["direction"], "ts": mine[-1]["ts"]} if mine else None
     out = FakeOutbox()
-    k = ScannerMonitor(0, "Kiosk", "CAM-K", LinkBook(engine), last_event, outbox=out,
+    k = ScannerMonitor(0, "Kiosk", "CAM-K", last_event, outbox=out,
                        local_log=log.append)
     k.code_of = lambda wid: {"7": "W007"}.get(wid)
     return k, log, out
@@ -40,7 +39,7 @@ def stand(k, t0, secs, pid=1, face="7", dt=0.2):
     n = int(secs / dt)
     for j in range(n):
         ident = {pid: {"worker_id": face, "score": 0.6}} if face else {}
-        evs += k.process([(BOX, pid)], ident, {}, FRAME, t0 + j * dt)
+        evs += k.process([(BOX, pid)], ident, FRAME, t0 + j * dt)
     return evs
 
 
@@ -48,9 +47,8 @@ def test_first_scan_checks_in_without_a_vest_number(kiosk):
     k, log, out = kiosk
     evs = stand(k, 0.0, 1.0)                      # CR-01: nothing to wait for without PPE check
     assert [e["direction"] for e in evs] == ["in"]
-    assert evs[0]["employee_code"] == "W007" and evs[0]["vest_code"] is None
+    assert evs[0]["employee_code"] == "W007" and "vest_code" not in evs[0]
     assert out.items[0][0] == "gate_in"
-    assert k.links.count == 0
 
 
 def test_rescan_message_says_when_to_scan_again(kiosk):
@@ -98,7 +96,7 @@ def test_track_lost_while_waiting_for_ppe_still_checks_in(kiosk, cfg):
     cfg(GATE_REQUIRE_PPE=True, GATE_PPE_WAIT_SECONDS=5.0)
     k, log, out = kiosk
     assert stand(k, 0.0, 0.6) == []               # nhận ra mặt, chờ thấy đủ mũ + áo
-    evs = k.process([], {}, {}, FRAME, 2.0)       # rồi bước đi: track mất > 1 giây
+    evs = k.process([], {}, FRAME, 2.0)       # rồi bước đi: track mất > 1 giây
     assert [e["direction"] for e in evs] == ["in"]
 
 

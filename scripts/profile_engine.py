@@ -3,7 +3,6 @@
 để biết FPS thấp do đâu. KHÔNG ghi bằng chứng, KHÔNG phát còi, KHÔNG gửi ERP.
 
   python scripts/profile_engine.py --seconds 20
-  python scripts/profile_engine.py --seconds 20 --no-vest      (tắt OCR số áo để so sánh)
 
 Lưu ý: nếu app SteelSight đang chạy cùng lúc, hai bên tranh GPU/CPU -> số tuyệt đối xấu hơn
 thực tế, nhưng vẫn so sánh được trước / sau khi sửa.
@@ -60,21 +59,10 @@ class NullStorage:
         pass
 
 
-class NullLinks:
-    count = 0
-
-    def worker_for(self, *_):
-        return None
-
-    def link_of_user(self, *_):
-        return None
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seconds", type=float, default=20)
     ap.add_argument("--warmup", type=float, default=8)
-    ap.add_argument("--no-vest", action="store_true")
     args = ap.parse_args()
 
     T = Timer()
@@ -86,18 +74,6 @@ def main():
     if not det.wait_ready(180):
         print("Model không sẵn sàng"); return
     print(f"Model: {det.backend_label} | imgsz {det.imgsz} | batch {det.max_batch}", flush=True)
-
-    vest = None
-    if not args.no_vest and config.VEST_ID_ENABLED:
-        from steelsight.people.vest import VestService
-        vest = VestService(NullLinks())
-        vest.start()
-        vest.ocr.load_async()
-        t0 = time.time()
-        while not vest.ocr.ready and time.time() - t0 < 120:
-            time.sleep(0.5)
-        print(f"Vest OCR: {vest.ocr.status} {vest.ocr.device}", flush=True)
-        vest.update = T.wrap("vest.update", vest.update)
 
     det.predict_batch = T.wrap("detector.predict_batch", det.predict_batch)
     tracker_mod.SimpleTracker.update = T.wrap("tracker.update", tracker_mod.SimpleTracker.update)
@@ -119,7 +95,7 @@ def main():
         cams = data if isinstance(data, list) else data.get("cameras", [])
     print(f"{len(cams)} camera", flush=True)
 
-    eng = engine_mod.Engine(cams, det, NullStorage(), engine_mod.EventBus(), face=None, vest=vest)
+    eng = engine_mod.Engine(cams, det, NullStorage(), engine_mod.EventBus(), face=None)
     per_cam = defaultdict(int)
     timed_process = T.wrap("engine._process (tổng/cam)", eng._process)
 
@@ -150,8 +126,6 @@ def main():
     cpu = proc.cpu_percent(None) / psutil.cpu_count()
     stats = {i: dict(s) for i, s in eng.stats.items()}
     eng.stop()
-    if vest:
-        vest.stop()
 
     print(f"\n=== {wall:.1f}s | {loop_n[0]} vòng batch ({loop_n[0] / wall:.1f}/s) | "
           f"CPU tiến trình {cpu:.0f}% toàn máy ===")

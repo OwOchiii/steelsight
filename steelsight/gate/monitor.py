@@ -3,10 +3,9 @@ Cổng ra vào — camera vai trò "gate".
 
 Một VẠCH ẢO (2 điểm a, b theo tỉ lệ khung hình) + một điểm "inside" nằm phía công trường.
 Theo dõi điểm CHÂN của mỗi track (giữa cạnh dưới box người); đổi phía so với vạch = qua cổng:
-  - vào (sang phía inside): chờ khuôn mặt xác nhận (+ số áo nếu đọc được) tối đa
-    GATE_IDENTIFY_SECONDS -> CHECK-IN + liên kết áo <-> công nhân. Không nhận ra mặt -> bỏ qua.
-  - ra  (sang phía ngoài): nhận ra bằng mặt HOẶC số áo đang liên kết (người đi ra thường quay
-    lưng -> số in sau lưng áo) -> CHECK-OUT + huỷ liên kết áo.
+  - vào (sang phía inside): chờ khuôn mặt xác nhận tối đa GATE_IDENTIFY_SECONDS
+    -> CHECK-IN. Không nhận ra mặt -> bỏ qua.
+  - ra  (sang phía ngoài): nhận ra bằng mặt -> CHECK-OUT. Không nhận ra mặt -> bỏ qua.
 Vùng chết GATE_LINE_MARGIN quanh vạch chống rung; đổi chiều khi chưa chốt = huỷ (bước lùi lại);
 cùng người + cùng chiều trong GATE_REPEAT_SECONDS = bỏ qua.
 
@@ -35,7 +34,9 @@ Point = Tuple[float, float]
 
 
 class GateLine:
+    """Vạch ảo của cổng. Mọi điểm là (x, y) theo TỈ LỆ khung hình 0..1, vd (0.5, 1.0) = giữa cạnh dưới."""
     def __init__(self, a: Point, b: Point, inside: Point):
+        """a, b : hai đầu vạch; inside : một điểm bất kỳ ở phía trong công trường."""
         self.a, self.b = (float(a[0]), float(a[1])), (float(b[0]), float(b[1]))
         dx, dy = self.b[0] - self.a[0], self.b[1] - self.a[1]
         self._len = (dx * dx + dy * dy) ** 0.5
@@ -44,7 +45,7 @@ class GateLine:
         d = self.signed_distance(inside)
         if abs(d) < 1e-6:
             raise ValueError("vạch cổng: điểm 'inside' nằm trên vạch")
-        self.inside_sign = 1 if d > 0 else -1
+        self.inside_sign = 1 if d > 0 else -1  # phía nào (+1 / -1) của vạch là "bên trong"
 
     @classmethod
     def from_config(cls, spec) -> Optional["GateLine"]:
@@ -70,6 +71,7 @@ class GateLine:
 
 
 def foot_point(bbox: BBox, width: int, height: int) -> Point:
+    """Điểm chân của người (giữa cạnh dưới box), đổi pixel -> tỉ lệ 0..1. width, height = cỡ frame."""
     x1, y1, x2, y2 = bbox
     return ((x1 + x2) / 2.0 / max(1, width), y2 / max(1, height))
 
@@ -83,7 +85,7 @@ class RepeatBook:
     """
 
     def __init__(self):
-        self._t: Dict[Tuple[int, str], float] = {}
+        self._t: Dict[Tuple[int, str], float] = {}  # (user_id, "in" | "out") -> lúc chốt gần nhất (giây)
         self._lock = threading.Lock()
 
     def seen(self, uid: int, direction: str, now: float) -> bool:
@@ -135,23 +137,36 @@ def _shift_fields(p: dict) -> dict:
 
 
 class GateMonitor:
-    """Một camera cổng. Gọi process() mỗi frame sau khi có identities / vest_info."""
+    """Một camera cổng. Gọi process() mỗi frame sau khi có identities."""
 
     def __init__(self, cam_index: int, cam_name: str, camera_code: str, line: GateLine,
-                 links, outbox=None, bus=None, local_log=None, snapshot_dir: Optional[str] = None,
+                 outbox=None, bus=None, local_log=None, snapshot_dir: Optional[str] = None,
                  repeats: Optional[RepeatBook] = None):
+        """cam_index    : số thứ tự camera
+        cam_name     : tên camera, vd "CAM-01"
+        camera_code  : mã camera bên ERP (camera.camera_code)
+        line         : vạch cổng; máy quét truyền None vì không dùng vạch
+        outbox       : nơi xếp "gate_in" / "gate_out" chờ gửi ERP; None = không gửi
+        bus          : EventBus để báo màn hình; None = không báo
+        local_log    : hàm (dict lượt) ghi SQLite, thực tế là Storage.log_gate
+        snapshot_dir : thư mục ảnh vào / ra; None = config.ATTENDANCE_DIR
+        repeats      : RepeatBook dùng chung nhiều camera; None = sổ riêng
+
+        AppState._make_gate còn gán thêm từ ngoài: code_of (id -> mã nhân viên), name_of (id -> họ tên),
+        place và speaker.
+        """
         self.cam = cam_index
         self.cam_name = cam_name
         self.place: Callable[[], str] = lambda: cam_name   # tên hiện trên thông báo (khu vực ERP)
         self.camera_code = camera_code
         self.line = line
-        self.links = links              # identity.LinkBook
         self.outbox = outbox            # outbox.Outbox hoặc None (chưa bật đồng bộ ERP)
         self.bus = bus
         self.local_log = local_log      # callable(dict) ghi nhật ký cổng cục bộ, hoặc None
         self.snapshot_dir = snapshot_dir or config.ATTENDANCE_DIR
+        # pid -> {"side": phía vạch, "last_seen": giây}; máy quét: {"last_seen", "done"}
         self._tracks: Dict[int, dict] = {}
-        self._pending: Dict[int, dict] = {}
+        self._pending: Dict[int, dict] = {}  # pid -> lượt đang chờ chốt (p), các khoá xem _crossed()
         self.repeats = repeats or RepeatBook()   # truyền chung 1 sổ cho mọi camera cổng
         self.speaker = None             # tts.Speaker hoặc None (gán từ ngoài)
         self.check_ppe = True           # engine đặt False: camera cổng không có kết quả mũ / áo
@@ -162,9 +177,17 @@ class GateMonitor:
 
     # ------------------------------------------------------------------
     def process(self, tracked: List[Tuple[BBox, int]], identities: Dict[int, dict],
-                vest_info: Dict[int, dict], frame, now: float,
+                frame, now: float,
                 frame_size: Optional[Tuple[int, int]] = None,
                 ppe_by_pid: Optional[Dict[int, Dict[str, float]]] = None) -> List[dict]:
+        """Trả về các lượt vừa chốt ở frame này (thường rỗng).
+
+        tracked    : [(bbox, pid)] người trong frame
+        identities : {pid: {"worker_id": "7" | None, "score": 0.62, ...}} từ FaceService
+        frame      : ảnh BGR, để cắt ảnh người; now : giây (time.time())
+        frame_size : (rộng, cao); None = lấy từ frame
+        ppe_by_pid : {pid: {"helmet": conf, "vest": conf}}; camera cổng trong app luôn để trống
+        """
         ppe_by_pid = ppe_by_pid or {}
         if frame_size is None:
             h, w = frame.shape[:2]
@@ -186,8 +209,7 @@ class GateMonitor:
                                   bbox, frame, now)
             p = self._pending.get(pid)
             if p is not None:
-                self._observe(p, identities.get(pid) or {}, vest_info.get(pid) or {},
-                              ppe_by_pid.get(pid) or {})
+                self._observe(p, identities.get(pid) or {}, ppe_by_pid.get(pid) or {})
                 ev = self._try_commit(pid, p, now, timed_out=False)
                 if ev:
                     done.append(ev)
@@ -207,33 +229,49 @@ class GateMonitor:
         return bool(config.GATE_REQUIRE_PPE) and self.check_ppe
 
     def _timeout(self, p: dict) -> float:
+        """Chờ lượt p tối đa bao nhiêu giây trước khi chốt / bỏ."""
         t = float(config.GATE_IDENTIFY_SECONDS)
         if p["direction"] == "in" and self._needs_ppe():
             t = max(t, float(config.GATE_PPE_WAIT_SECONDS))
         return t
 
     def _crossed(self, pid: int, direction: str, bbox: BBox, frame, now: float):
+        """Vừa qua vạch: tạo lượt chờ (p) trong self._pending[pid].
+
+        direction : "in" | "out" — chiều đi
+        t / ts    : lúc qua vạch, tính bằng giây / dạng datetime (giờ ghi chấm công)
+        crop      : ảnh cắt người lúc đó
+        face      : worker_id đã nhận ra, vd "7"; None = chưa biết
+        score     : độ giống khuôn mặt cao nhất, 0..1
+        helmet_seen / vest_seen : đã thấy mũ / áo trong lúc chờ chưa
+        Máy quét thêm vào p: shift (ca), attendance (có phải chấm công), early (ra sớm).
+        """
         old = self._pending.get(pid)
         if old is not None and old["direction"] != direction:
             self._pending.pop(pid, None)        # bước qua rồi lùi lại -> huỷ
             return
         self._pending[pid] = {"direction": direction, "t": now, "ts": datetime.now(),
                               "crop": _crop(frame, bbox), "face": None, "score": 0.0,
-                              "vest": None, "vest_worker": None,
                               "helmet_seen": False, "vest_seen": False}
 
     @staticmethod
-    def _observe(p: dict, face: dict, vi: dict, ppe: dict):
+    def _observe(p: dict, face: dict, ppe: dict):
+        """Cập nhật lượt chờ p với những gì vừa thấy. face = identities[pid]; ppe = ppe_by_pid[pid]."""
         if face.get("worker_id"):
             if p["face"] is None or face["worker_id"] == p["face"]:
                 p["score"] = max(p["score"], float(face.get("score") or 0.0))
             p["face"] = face["worker_id"]
         if "helmet" in ppe:
             p["helmet_seen"] = True
-        if "vest" in ppe or vi.get("has_vest_box"):
+        if "vest" in ppe:
             p["vest_seen"] = True
 
     def _try_commit(self, pid: int, p: dict, now: float, timed_out: bool) -> Optional[dict]:
+        """Đủ thông tin thì chốt lượt; chưa đủ thì trả None để chờ frame sau.
+
+        pid : track ID; p : lượt chờ (xem _crossed); now : giây
+        timed_out : True = hết giờ chờ, phải chốt hoặc bỏ luôn
+        """
         if p["direction"] == "in":
             if not p["face"]:
                 if timed_out:
@@ -260,6 +298,10 @@ class GateMonitor:
         return self.repeats.seen(uid, direction, now)
 
     def _commit_in(self, uid: int, p: dict, now: float) -> Optional[dict]:
+        """GHI lượt vào: đọc loa, xếp vào outbox, ghi SQLite, báo màn hình. uid = app_user.id bên ERP.
+
+        Trả dict lượt (ev), hoặc None nếu người này vừa vào ở camera khác (RepeatBook).
+        """
         if self._repeat(uid, "in", now):
             return None
         ts = p["ts"]
@@ -276,7 +318,7 @@ class GateMonitor:
                 notes.append("Vào thiếu " + " và ".join(labels[k] for k in missing))
         note = "; ".join(notes) or None
         ev = {"event_id": event_id, "direction": "in", "user_id": uid, "employee_code": code,
-              "vest_code": None, "camera": self.cam_name, "face_score": round(p["score"], 3),
+              "camera": self.cam_name, "face_score": round(p["score"], 3),
               "ts": ts, "snapshot_path": snap, "note": note,
               "helmet": p["helmet_seen"], "vest": p["vest_seen"], "missing_ppe": missing,
               **_shift_fields(p)}
@@ -294,13 +336,14 @@ class GateMonitor:
         return ev
 
     def _commit_out(self, uid: int, p: dict, now: float) -> Optional[dict]:
+        """GHI lượt ra; tham số và kết quả như _commit_in."""
         if self._repeat(uid, "out", now):
             return None
         ts = p["ts"]
         event_id = str(uuid.uuid4())
         snap = self._save(p["crop"], "out", uid, ts)
         ev = {"event_id": event_id, "direction": "out", "user_id": uid,
-              "employee_code": self._code_of(uid), "vest_code": None, "camera": self.cam_name,
+              "employee_code": self._code_of(uid), "camera": self.cam_name,
               "face_score": round(p["score"], 3) if p["face"] else None, "ts": ts,
               "snapshot_path": snap, "note": None, **_shift_fields(p)}
         name = self._spoken_name(uid)
@@ -314,9 +357,7 @@ class GateMonitor:
 
     # ------------------------------------------------------------------
     def _code_of(self, uid: int) -> str:
-        link = self.links.link_of_user(uid)
-        if link and link.get("name"):
-            return link["name"]
+        """user_id -> mã nhân viên, vd 7 -> "W007"; không có thì trả "7"."""
         namer = getattr(self, "code_of", None)
         if callable(namer):
             n = namer(str(uid))
@@ -339,6 +380,7 @@ class GateMonitor:
             print(f"[Gate] đọc loa lỗi: {e}")
 
     def _log(self, ev: dict):
+        """Ghi lượt ev vào SQLite và đẩy sự kiện "gate" ra màn hình."""
         if self.local_log is not None:
             try:
                 self.local_log(ev)
@@ -350,10 +392,12 @@ class GateMonitor:
                                    "snapshot_url": _photo_url(ev.get("snapshot_path"))})
 
     def _system(self, msg: str):
+        """Hiện một dòng thông báo trên bảng điều khiển."""
         if self.bus is not None:
             self.bus.push("system", {"message": msg})
 
     def _save(self, crop, direction: str, uid: int, ts: datetime) -> Optional[str]:
+        """Lưu ảnh cắt người ra đĩa, trả đường dẫn. crop = ảnh BGR hoặc None."""
         if crop is None:
             return None
         try:
@@ -377,6 +421,7 @@ def _photo_url(path: Optional[str]) -> Optional[str]:
 
 
 def _crop(frame, bbox: BBox):
+    """Cắt người khỏi frame theo bbox, thêm chút lề; None nếu không có ảnh."""
     if frame is None or not hasattr(frame, "shape"):
         return None
     h, w = frame.shape[:2]

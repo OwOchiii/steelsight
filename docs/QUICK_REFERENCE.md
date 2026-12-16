@@ -47,7 +47,7 @@ Full steps are in `SETUP.md` section 4. In short:
 | `.env` or `data/.env` | ERP secrets (never in `settings.json`) |
 | `data/settings.json` | Your overrides |
 | `data/cameras.json` | `[{name, id, source, role, code, gate_line}]` |
-| `data/violations.db` | Local SQLite: `violations`, `gate_events`, `active_links`, `outbox` |
+| `data/violations.db` | Local SQLite: `violations`, `gate_events`, `outbox`, `face_cache` |
 | `data/evidence/<YYYY>/<YYYY-MM-DD>/` | Violation photos |
 | `data/attendance/<YYYY-MM-DD>/` | Gate photos (`in_…`, `out_…`) |
 | `data/reports/`, `data/tts_cache/`, `data/users.db` | Excel reports, voice cache, accounts (unused while login is bypassed) |
@@ -170,7 +170,7 @@ Every route is open in this build, because the login check is bypassed. Bodies a
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/workers` | Workers with a READY face from the ERP |
-| GET | `/api/attendance?day=YYYY-MM-DD` | Local gate log for the day: `events`, `entries`, `exits`, `active_links` |
+| GET | `/api/attendance?day=YYYY-MM-DD` | Local gate log for the day: `events`, `entries`, `exits` |
 | GET | `/gate` | Worker gate screen (`?kiosk=1` hides the link back to the dashboard, `?cam=N` picks the gate camera) |
 | GET | `/api/gate-board` | Today's visits from Supabase with local photo URLs, the gate cameras, and connection status |
 | POST | `/api/gate-window` | Open the gate screen as its own desktop window; `ok: false` in a browser |

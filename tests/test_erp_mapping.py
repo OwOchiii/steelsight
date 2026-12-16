@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from steelsight.erp.mapping import (aware, box_pct, confidence_pct, erp_types, row_event_id,
-                                    similarity, vest_key, violation_rows)
+                                    similarity, violation_rows)
 
 
 def test_types_map_to_erp_enum():
@@ -29,12 +29,6 @@ def test_box_is_percent_of_frame_and_clamped():
     clipped = box_pct((-20, -10, 900, 600), 800, 500)
     assert clipped == {"box_x": 0.0, "box_y": 0.0, "box_w": 100.0, "box_h": 100.0}
     assert box_pct(None, 800, 500)["box_x"] is None
-
-
-@pytest.mark.parametrize("raw,key", [("12", "12"), ("012", "12"), ("V-012", "12"),
-                                     ("0", "0"), ("000", "0"), ("", ""), ("ABC", "")])
-def test_vest_key_matches_by_digits(raw, key):
-    assert vest_key(raw) == key
 
 
 def test_aware_adds_zone_only_to_naive_times():

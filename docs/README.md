@@ -8,6 +8,7 @@ This folder documents the SteelSight PPE detection software in `steelsight/`, an
 | --- | --- | --- |
 | [SETUP.md](./SETUP.md) | Setting up from scratch: models (training and the TensorRT engine), install, connecting to Supabase, cameras, running the dashboard and the gate screen, troubleshooting | Whoever installs or demos the app; start here to run it |
 | [SYSTEM_OVERVIEW.md](./SYSTEM_OVERVIEW.md) | What the system does: gate check-in and check-out with vest linking, violation rules, ERP sync and outbox, configuration, comparison with the target architecture, known issues | Everyone; start here |
+| [CODE_WORKFLOWS.md](./CODE_WORKFLOWS.md) | Following the code: each workflow method by method, what every argument and field holds, and the short names used in the code | Anyone new to the code or to Python; start here to read it |
 | [TECHNICAL_ARCHITECTURE.md](./TECHNICAL_ARCHITECTURE.md) | Modules, threads, the engine loop, detector backends, tracking and association, rule pseudocode, database tables, events, web layer, configuration, resilience, packaging | Developers |
 | [REQUIREMENTS_SPECIFICATION.md](./REQUIREMENTS_SPECIFICATION.md) | Each requirement with its status (met, partial, not met, disabled), and the ERP integration requirements | Product, QA, developers |
 | [USE_CASES_AND_ACTORS.md](./USE_CASES_AND_ACTORS.md) | Who uses the app and the 14 things they can do with it, tied to the dashboard tabs | Trainers, product, testers |
