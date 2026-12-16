@@ -135,33 +135,8 @@ FACE_UNKNOWN_HITS = 3              # số lần thấy mặt RÕ (đủ thẳng)
 CHECKIN_WINDOW_SECONDS = 3.0       # gom PPE trong ngần này giây trước khi chốt chấm công
 
 # ---- CSDL cục bộ (SQLite, data/violations.db) ----
-# Lịch sử vi phạm + nhật ký cổng + liên kết áo đang hoạt động + OUTBOX đồng bộ ERP.
+# Lịch sử vi phạm + nhật ký cổng + OUTBOX đồng bộ ERP.
 # Nguồn sự thật là CSDL Supabase của ERP; bản cục bộ phục vụ dashboard và chạy khi mất mạng.
-
-# ---- Nhận diện SỐ ÁO PHẢN QUANG — ĐÃ BỎ theo SRS CR-01 ----
-# App không còn đọc số áo hay gắn áo với nhân viên; người vi phạm do HSE xác nhận trên ERP.
-# Các khoá dưới đây chỉ còn cho module steelsight/people/vest.py (không được nối vào app).
-VEST_ID_ENABLED = False
-VEST_ID_METHOD = "marker"          # cách đọc số áo: "marker" (ArUco in trên áo, ADR-122) | "ocr" (chữ số, EasyOCR)
-VEST_MARKER_DICT = "4X4_100"       # từ điển ArUco: 4X4 ô to nhất -> đọc xa nhất; đủ cho áo số 1..99
-VEST_MARKER_MAX_ID = 99            # chỉ nhận marker 1..99 (0 không dùng)
-VEST_MARKER_CONFIRM_HITS = 2       # số lần thấy LIÊN TIẾP cùng marker để xác nhận (marker không đọc nhầm)
-OCR_MODELS_DIR = os.path.join(MODELS_DIR, "easyocr")   # model EasyOCR (tải lần đầu, sau offline)
-OCR_DEBUG_DIR = os.path.join(DATA_DIR, "ocr_debug")    # ảnh chẩn đoán khi VEST_OCR_DEBUG
-VEST_OCR_MIN_CONF = 0.45           # độ tin cậy tối thiểu của 1 lần đọc số
-VEST_NUMBER_MIN_DIGITS = 1
-VEST_NUMBER_MAX_DIGITS = 4
-VEST_OCR_MIN_PX = 48               # vùng áo nhỏ hơn ngần này (cạnh ngắn) -> bỏ qua, số quá nhỏ
-VEST_OCR_RECHECK_SECONDS = 0.4     # mỗi track: đọc lại số áo sau ngần này giây
-VEST_OCR_CONFIRM_HITS = 3          # số lần đọc LIÊN TIẾP cùng một số (mỗi lần >= VEST_OCR_CONFIRM_CONF) để xác nhận
-VEST_OCR_CONFIRM_CONF = 0.90       # độ tin cậy tối thiểu của 1 lần đọc để được tính vào chuỗi xác nhận;
-                                   # đọc thấp hơn bị bỏ qua (không cộng, không cắt chuỗi)
-VEST_OCR_DEBUG = True              # vẽ mọi số OCR đọc được (số:độ tin cậy) dưới người + lưu 40 ảnh cắt gần nhất
-                                   # đúng như OCR nhận vào data/ocr_debug/ (chẩn đoán đọc sai số)
-VEST_OCR_OSD_BAND = 0.07           # che dải trên + dưới của KHUNG HÌNH (tỉ lệ chiều cao) trước khi OCR: camera IP
-                                   # in giờ / ngày / tên camera ở đó -> người đứng gần thì OCR đọc nhầm số đồng hồ
-VEST_OCR_REQUIRE_VEST_BOX = False  # True: chỉ đọc số khi YOLO thấy áo. False: không thấy áo thì đọc
-                                   # vùng thân trên của người -> đọc được cả số trên giấy / thẻ cầm trước ngực
 
 # ---- Luật an toàn theo thời gian (SRS BR-40 .. BR-45) ----
 EARLY_WARNING_ENABLED = True       # nhắc nhanh qua loa ("Vui lòng đội mũ bảo hộ.") — không ghi CSDL
@@ -329,20 +304,6 @@ _OVERRIDABLE = {
     "vest_display_seconds": "VEST_DISPLAY_SECONDS",
     "scanner_identify_seconds": "SCANNER_IDENTIFY_SECONDS",
     "scanner_toggle_seconds": "SCANNER_TOGGLE_SECONDS",
-    "vest_id_method": "VEST_ID_METHOD",
-    "vest_marker_dict": "VEST_MARKER_DICT",
-    "vest_marker_max_id": "VEST_MARKER_MAX_ID",
-    "vest_marker_confirm_hits": "VEST_MARKER_CONFIRM_HITS",
-    "vest_ocr_min_conf": "VEST_OCR_MIN_CONF",
-    "vest_number_min_digits": "VEST_NUMBER_MIN_DIGITS",
-    "vest_number_max_digits": "VEST_NUMBER_MAX_DIGITS",
-    "vest_ocr_min_px": "VEST_OCR_MIN_PX",
-    "vest_ocr_recheck_seconds": "VEST_OCR_RECHECK_SECONDS",
-    "vest_ocr_confirm_hits": "VEST_OCR_CONFIRM_HITS",
-    "vest_ocr_confirm_conf": "VEST_OCR_CONFIRM_CONF",
-    "vest_ocr_require_vest_box": "VEST_OCR_REQUIRE_VEST_BOX",
-    "vest_ocr_debug": "VEST_OCR_DEBUG",
-    "vest_ocr_osd_band": "VEST_OCR_OSD_BAND",
     "early_warning_enabled": "EARLY_WARNING_ENABLED",
     "early_warning_seconds": "EARLY_WARNING_SECONDS",
     "helmet_missing_seconds": "HELMET_MISSING_SECONDS",

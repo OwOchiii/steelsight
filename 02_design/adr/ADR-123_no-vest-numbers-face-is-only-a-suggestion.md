@@ -31,7 +31,8 @@ swapped or borrowed, so the number never proved who wore it. The SRS of 23/11/20
 ## Decision — Quyết định
 - The app reads no vest numbers and makes no vest links. EasyOCR is removed from `requirements.txt`,
   `setup.ps1` and the PyInstaller spec. `people/vest.py`, `people/marker.py` and `LinkBook` stay in the
-  code, unwired, until someone deletes them.
+  code, unwired, until someone deletes them. *(Deleted on 2026-12-13, with their settings, tests and the
+  `active_links` table definition.)*
 - Faces are compared on PPE cameras too (`FACE_ON_PPE_CAMERAS`). A confirmed face (2 matches at least
   1 s apart, similarity 0.45 or more, BR-28) becomes `suggested_user_id` and `suggestion_similarity` on
   the violation. The app never writes `user_id`; the ERP starts the violation `PENDING_REVIEW`.
@@ -62,7 +63,7 @@ worker points or bonus.
   each employee signs (BR-10, Decree 13/2023/ND-CP); no new data is stored.
 
 **Decisions unlocked (ADR tiếp theo có thể viết):**
-- Delete the unwired vest code and drop `ppe_vest` and `ppe_linking` in an ERP migration.
+- ~~Delete the unwired vest code~~ (done 2026-12-13) and drop `ppe_vest` and `ppe_linking` in an ERP migration.
 
 ---
 

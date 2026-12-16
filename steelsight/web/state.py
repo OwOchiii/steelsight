@@ -14,7 +14,7 @@ from steelsight.people.faceid import FaceService
 from steelsight.gate.board import GateBoard
 from steelsight.gate.monitor import GateLine, GateMonitor, RepeatBook, checkin_speech, checkout_speech, visit_in_speech, visit_out_speech
 from steelsight.gate.scanner import ScannerMonitor
-from steelsight.people.identity import ErpGallery, GalleryCache, LinkBook
+from steelsight.people.identity import ErpGallery, GalleryCache
 from steelsight.records.maintenance import Maintenance
 from steelsight.erp.outbox import Outbox, SyncGate
 from steelsight.records.report import DailyReport
@@ -29,35 +29,36 @@ class AppState:
     """Toàn bộ trạng thái runtime + thao tác đổi model/camera (khoá bằng lock)."""
 
     def __init__(self):
-        self.bus = EventBus()
-        self.storage = Storage()
+        """Tạo mọi bộ phận MỘT lần và nối chúng với nhau; startup() mới cho chạy."""
+        self.bus = EventBus()  # sự kiện gửi ra màn hình
+        self.storage = Storage()  # SQLite + ảnh bằng chứng
         # Danh tính + đồng bộ ERP (Supabase): gallery khuôn mặt, outbox.
-        self.gallery = ErpGallery()
-        self.gallery_cache = GalleryCache()
+        self.gallery = ErpGallery()  # khuôn mặt đã đăng ký (RAM)
+        self.gallery_cache = GalleryCache()  # bản sao khuôn mặt trên đĩa
         self._load_cached_gallery()          # mất mạng lúc mở app vẫn nhận diện được
-        self.links = LinkBook()              # bản cũ (liên kết áo, CR-01): không còn ai ghi vào
         self._gate_repeats = RepeatBook()   # sổ qua cổng dùng chung mọi camera cổng
-        self.outbox = Outbox()
+        self.outbox = Outbox()  # hàng đợi chờ gửi ERP
         self.erp_out = SyncGate(self.outbox)     # chỉ ghi khi bật đồng bộ ERP
-        self.reference = ErpReference()
+        self.reference = ErpReference()  # camera, ca làm, nghỉ phép lấy từ ERP
         self.gate_board = GateBoard()            # màn hình cổng: đọc check_in hôm nay
-        self.face = FaceService(self.gallery, self.bus)
+        self.face = FaceService(self.gallery, self.bus)  # nhận diện khuôn mặt
         self.speaker = Speaker()                 # TTS tiếng Việt trên loa máy chủ
         self.erp = ErpSync(self.outbox, self.reference, on_gallery=self._gallery_from_erp,
                            embedder=self.face.embed_photo, bus=self.bus)
-        self.auth = AuthStore()
+        self.auth = AuthStore()  # tài khoản đăng nhập của app
         self.reporter = Reporter(self.bus)
         self.maintenance = Maintenance(self.bus, self.storage)
         self.daily_report = DailyReport(self.storage, self.bus)
-        self.cameras = config.load_cameras()
+        self.cameras = config.load_cameras()  # [dict] từ data/cameras.json
         self._erp_skipped: set = set()      # mã camera đã báo "không gửi ERP" (báo 1 lần / mã)
-        self.detector: Optional[Detector] = None
-        self.engine: Optional[Engine] = None
-        self.exporting = False
+        self.detector: Optional[Detector] = None  # YOLO, tạo ở startup()
+        self.engine: Optional[Engine] = None  # tạo khi YOLO nạp xong (_start_engine)
+        self.exporting = False  # True khi đang xuất model
         self._lock = threading.Lock()
 
     # -- vòng đời -------------------------------------------------------
     def startup(self):
+        """Chạy khi mở app: nạp YOLO (xong thì _start_engine), bật các thread nền."""
         try:
             self.auth.backup()   # sao lưu users.db mỗi lần mở
         except Exception:
@@ -105,6 +106,7 @@ class AppState:
         self.reporter.start()
 
     def _start_engine(self):
+        """Tạo Engine mới và chạy. Gọi khi YOLO nạp xong hoặc khi đổi camera."""
         with self._lock:
             self._stop_engine_locked()
             self._gate_repeats = RepeatBook()   # mọi camera cổng dùng chung -> không check-in trùng
@@ -162,11 +164,16 @@ class AppState:
         return self.reference.zone_of(cam.get("code")) or cam.get("name") or ""
 
     def _make_gate(self, i: int, cam: dict):
-        """"gate" có vạch cổng hợp lệ -> GateMonitor; "scanner" -> ScannerMonitor; còn lại None."""
+        """"gate" có vạch cổng hợp lệ -> GateMonitor; "scanner" -> ScannerMonitor; còn lại None.
+
+        i = số thứ tự camera; cam = một mục trong cameras. Engine.start() gọi cho từng camera.
+
+        None = camera khu vực (xét mũ / áo), hoặc camera "gate" chưa vẽ vạch.
+        """
         role = str(cam.get("role") or "zone").lower()
         if role == "scanner":
             s = ScannerMonitor(i, cam.get("name", f"Camera {i + 1}"), cam.get("code") or "",
-                               self.links, self.storage.last_gate_event, outbox=self.erp_out,
+                               self.storage.last_gate_event, outbox=self.erp_out,
                                bus=self.bus, local_log=self.storage.log_gate,
                                repeats=self._gate_repeats)
             s.code_of = self.gallery.code_of
@@ -186,7 +193,7 @@ class AppState:
                                                f"— chưa ghi vào/ra."})
             return None
         g = GateMonitor(i, cam.get("name", f"Camera {i + 1}"), cam.get("code") or "", line,
-                        self.links, outbox=self.erp_out, bus=self.bus,
+                        outbox=self.erp_out, bus=self.bus,
                         local_log=self.storage.log_gate, repeats=self._gate_repeats)
         g.code_of = self.gallery.code_of
         g.name_of = self.gallery.name_of
@@ -195,9 +202,10 @@ class AppState:
         return g
 
     def _to_erp(self, v):
-        """
-        Vi phạm cục bộ -> MỘT dòng ERP trong outbox (BR-45). Người do khuôn mặt nhận ra chỉ là GỢI Ý
+        """Vi phạm cục bộ -> MỘT dòng ERP trong outbox (BR-45). Người do khuôn mặt nhận ra chỉ là GỢI Ý
         kèm độ giống (BR-47); ERP báo HSE trực ca cho từng vi phạm (BR-54), không cảnh báo dồn dập.
+
+        v = Violation vừa lưu. Engine gọi qua on_violation.
         """
         sync_code = self._erp_camera_code(v.camera_code or "")
         if sync_code is None:

@@ -38,7 +38,10 @@ _WHAT = {
 
 
 def speech_text(vtype: ViolationType, location: str, name: Optional[str] = None) -> str:
-    """Câu cảnh báo VI PHẠM (đã ghi CSDL). name = người khuôn mặt GỢI Ý (HSE vẫn xác nhận, BR-48)."""
+    """Câu cảnh báo VI PHẠM (đã ghi CSDL). name = người khuôn mặt GỢI Ý (HSE vẫn xác nhận, BR-48).
+
+    vtype : thiếu gì; location : tên khu vực đọc lên, vd "Khu B".
+    """
     what = _WHAT.get(vtype, "vi phạm quy định an toàn")
     who = str(name).strip() if name else ""
     return f"Cảnh báo! {who or 'Có người'} {what} tại {location}."
@@ -64,15 +67,21 @@ class CooldownBook:
     """Sổ cooldown: (khoá người được track trên camera, cờ lỗi) -> lần ghi cuối (BR-44)."""
 
     def __init__(self):
+        # ("t:<camera>:<pid>", "helmet" | "vest") -> lúc ghi vi phạm gần nhất
         self._t: Dict[Tuple[str, str], float] = {}
         self._lock = threading.Lock()
 
     def cooling(self, key: str, flag: str, now: float) -> bool:
+        """True = lỗi này vừa ghi chưa đủ VIOLATION_COOLDOWN_SECONDS, đừng ghi lại.
+
+        key : người, vd "t:0:1" (camera 0, pid 1); flag : "helmet" | "vest"; now : giây (time.time())
+        """
         with self._lock:
             last = self._t.get((key, flag))
         return last is not None and now - last < float(config.VIOLATION_COOLDOWN_SECONDS)
 
     def mark(self, keys: List[str], flags, now: float):
+        """Ghi nhận vừa báo vi phạm lúc now. keys : danh sách key; flags : danh sách "helmet" / "vest"."""
         with self._lock:
             for k in keys:
                 for f in flags:
@@ -83,6 +92,13 @@ class CooldownBook:
 
 
 def _new_state(now: float) -> dict:
+    """Bộ nhớ cho một người mới thấy. Mọi mốc đều là now nên đồng hồ bắt đầu từ 0.
+
+    first_seen / last_seen   : lần đầu / lần cuối thấy người này
+    last_helmet / last_vest  : lần cuối thấy ĐANG mang món đó; now - last_helmet = đã thiếu bao lâu
+    helmet_seen / vest_seen  : đã từng thấy món đó chưa
+    reminded                 : món đã nhắc loa trong lần thiếu này, vd {"helmet"}
+    """
     return {"first_seen": now, "last_seen": now, "last_helmet": now, "last_vest": now,
             "helmet_seen": False, "vest_seen": False, "reminded": set()}
 
@@ -102,6 +118,12 @@ class SafetyMonitor:
 
     def __init__(self, location, cam_index: int, cooldowns: CooldownBook, speaker=None,
                  quiet: bool = False):
+        """location  : tên khu vực (chuỗi), hoặc hàm không đối số trả về tên
+        cam_index : số thứ tự camera
+        cooldowns : sổ cooldown dùng chung mọi camera
+        speaker   : tts.Speaker, hoặc None = không đọc loa
+        quiet     : True = im lặng (camera cổng / máy quét)
+        """
         # Nơi xảy ra vi phạm, hiện trên thông báo + đọc ở loa: chuỗi, hoặc hàm trả về tên khu vực ERP
         # (khu vực nạp từ ERP sau khi engine chạy, và có thể đổi lúc nạp lại).
         self._location = location
@@ -109,7 +131,7 @@ class SafetyMonitor:
         self.cooldowns = cooldowns
         self.quiet = quiet
         self.speaker = None if quiet else speaker
-        self._st: Dict[int, dict] = {}
+        self._st: Dict[int, dict] = {}  # pid -> bộ nhớ của người đó, xem _new_state()
         # pid -> {ViolationType} đang THIẾU để vẽ lên video (không có box Vest >= VEST_DISPLAY_SECONDS).
         self.display: Dict[int, set] = {}
 
@@ -122,6 +144,19 @@ class SafetyMonitor:
                 identities: Dict[int, dict],
                 frame_bgr: Optional[np.ndarray], evidence_saver: Optional[Callable],
                 now: float) -> List[Violation]:
+        """Gọi mỗi frame. Trả về các vi phạm MỚI (thường là danh sách rỗng).
+
+        tracked           : [(bbox, pid)] người trong frame
+        ppe_by_pid        : {pid: {"helmet": conf, "vest": conf}} món đang mang
+        person_violations : {pid: {ViolationType: conf}} — chỉ để lấy điểm confidence
+        identities        : {pid: {"worker_id", "name", "score", ...}} — chỉ là gợi ý người
+        frame_bgr         : ảnh để cắt bằng chứng; None = không lưu ảnh
+        evidence_saver    : hàm Storage.save_evidence(frame, bbox, vtype, location, pid) -> đường dẫn
+        now               : giờ hiện tại tính bằng giây (time.time())
+
+        Các bước cho mỗi người: cập nhật lần cuối thấy mũ / áo -> nhắc loa -> đủ giây thì là vi phạm
+        -> bỏ qua nếu đang cooldown -> tạo Violation.
+        """
         helmet_sec = float(config.HELMET_MISSING_SECONDS)
         vest_sec = float(config.VEST_MISSING_SECONDS)
         min_px = int(config.SAFETY_MIN_PERSON_PX)
@@ -197,7 +232,10 @@ class SafetyMonitor:
         return new
 
     def _remind(self, st: dict, now: float):
-        """Thiếu mũ / áo liên tục EARLY_WARNING_SECONDS -> nhắc 1 lần (mỗi lần thiếu), chưa ghi CSDL."""
+        """Thiếu mũ / áo liên tục EARLY_WARNING_SECONDS -> nhắc 1 lần (mỗi lần thiếu), chưa ghi CSDL.
+
+        st = bộ nhớ của người đó (_new_state); now = giây.
+        """
         if not config.EARLY_WARNING_ENABLED or self.speaker is None:
             return
         sec = float(config.EARLY_WARNING_SECONDS)
@@ -214,5 +252,6 @@ class SafetyMonitor:
         return float(c) if c > 0 else float(config.CONFIDENCE_THRESHOLD)
 
     def _cleanup(self, now: float):
+        """Quên những người không thấy quá 10 giây."""
         for pid in [p for p, s in self._st.items() if now - s["last_seen"] > 10.0]:
             self._st.pop(pid, None)

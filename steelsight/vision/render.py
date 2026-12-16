@@ -11,7 +11,6 @@ from steelsight.people.faceid import ascii_fold
 BBox = Tuple[int, int, int, int]
 _GREEN = (0, 200, 0)
 _RED = (0, 0, 255)
-_ORANGE = (255, 180, 0)
 _CYAN = (230, 200, 40)
 _FONT = cv2.FONT_HERSHEY_SIMPLEX
 
@@ -29,7 +28,6 @@ def draw_frame(
     person_violations: Dict[int, Dict[ViolationType, float]],
     detector,
     identities: Optional[Dict[int, dict]] = None,
-    vest_info: Optional[Dict[int, dict]] = None,
     out_width: int = 0,
 ) -> np.ndarray:
     """Vẽ lên BẢN SAO của frame. out_width > 0: thu nhỏ TRƯỚC rồi vẽ (toạ độ được nhân theo),
@@ -49,7 +47,6 @@ def draw_frame(
 
     person_cls = detector.person_cls_id
     identities = identities or {}
-    vest_info = vest_info or {}
 
     # PPE boxes (không phải person)
     for d in detections:
@@ -63,7 +60,7 @@ def draw_frame(
         _label(out, f"{d.name} {int(d.conf*100)}%", x1, y1, color,
                scale=0.5 if is_viol else 0.45)
 
-    # Person boxes + tên / số áo + trạng thái (không hiện ID theo dõi)
+    # Person boxes + tên + trạng thái (không hiện ID theo dõi)
     for bbox, pid in persons:
         x1, y1, x2, y2 = sc(bbox)
         vtypes = person_violations.get(pid, {})
@@ -72,13 +69,8 @@ def draw_frame(
         cv2.rectangle(out, (x1, y1), (x2, y2), color, 3 if bad else 2)
         lbl = ""
         ident = identities.get(pid) or {}
-        vi = vest_info.get(pid) or {}
-        if vi.get("vest_number"):
-            lbl += f" #{vi['vest_number']}"
         if ident.get("worker_id"):
             lbl += " " + ascii_fold(ident.get("name") or ident["worker_id"])
-        elif vi.get("worker_id"):
-            lbl += " " + ascii_fold(vi.get("name") or vi["worker_id"])
         elif ident.get("unknown"):
             lbl += " Unknown"
         fb = ident.get("face_bbox")
@@ -89,9 +81,6 @@ def draw_frame(
             if dbg and config.FACE_DEBUG_OVERLAY:
                 # Chẩn đoán: "An02 0.41 yaw 12" (giống nhất, điểm, góc) hoặc "yaw 58 skip".
                 _label(out, ascii_fold(dbg), fx1, fy2 + 18, _CYAN, scale=0.45, thick=1)
-        if config.VEST_OCR_DEBUG and vi.get("ocr_debug"):
-            # Chẩn đoán OCR: mọi số đọc được + độ tin cậy, vd "OCR 4:0.62 3:0.41" (- = không thấy gì).
-            _label(out, f"OCR {vi['ocr_debug']}"[:48], x1, y2 - 4, _ORANGE, scale=0.45, thick=1)
         if bad:
             parts = []
             if ViolationType.MISSING_HELMET in vtypes:

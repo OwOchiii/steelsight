@@ -24,8 +24,8 @@ def test_ppe_and_attendance_defaults_match_the_srs():
 
 
 def test_vest_numbers_burst_alerts_and_telegram_are_gone():
-    assert config.VEST_ID_ENABLED is False                                   # CR-01
-    for name in ("BURST_WINDOW_SECONDS", "BURST_VIOLATION_LIMIT",           # CR-02
+    for name in ("VEST_ID_ENABLED", "VEST_OCR_DEBUG", "VEST_MARKER_DICT",    # CR-01
+                 "BURST_WINDOW_SECONDS", "BURST_VIOLATION_LIMIT",           # CR-02
                  "TELEGRAM_BOT_TOKEN", "TELEGRAM_ENABLED", "DETECTION_API_KEY"):
         assert not hasattr(config, name), name
     assert not hasattr(sync, "post_alert") and not hasattr(sync, "send_telegram")

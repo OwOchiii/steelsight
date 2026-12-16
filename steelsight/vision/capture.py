@@ -43,20 +43,24 @@ def shrink(frame: np.ndarray, max_width: int) -> Tuple[np.ndarray, float]:
 
 class CaptureWorker:
     def __init__(self, source: Union[int, str], on_video_end=None, max_width: int = 0):
+        """source       : 0, 1... = webcam; "rtsp://..." = camera IP; đường dẫn file = video
+        on_video_end : hàm gọi khi file video hết; None = không cần
+        max_width    : thu nhỏ frame về bề rộng này; 0 = giữ nguyên
+        """
         self.source = int(source) if isinstance(source, str) and source.isdigit() else source
         self.on_video_end = on_video_end
         # > 0: thread đọc camera thu nhỏ luôn frame cho nhận diện/vẽ (song song từng camera,
         # cv2 nhả GIL) — vòng Engine không phải đụng tới frame 1440p nữa. Frame gốc vẫn giữ
         # cho các bước cần chi tiết (cắt mặt, cắt số áo, chụp đăng ký).
         self.max_width = int(max_width or 0)
-        self.is_live = is_live(self.source)
-        self.online = False
+        self.is_live = is_live(self.source)  # True = camera thật (tự kết nối lại); False = file video
+        self.online = False  # True khi lần đọc gần nhất thành công
 
-        self._cap: Optional[cv2.VideoCapture] = None
-        self._frame: Optional[np.ndarray] = None
-        self._small: Optional[np.ndarray] = None
-        self._scale = 1.0
-        self._version = 0
+        self._cap: Optional[cv2.VideoCapture] = None  # kết nối OpenCV tới camera
+        self._frame: Optional[np.ndarray] = None  # frame GỐC mới nhất
+        self._small: Optional[np.ndarray] = None  # cùng frame đó, đã thu nhỏ (cho YOLO)
+        self._scale = 1.0  # rộng gốc / rộng nhỏ
+        self._version = 0  # tăng 1 mỗi frame mới -> Engine biết có frame mới
         # Đo trễ: lúc đọc được frame mới nhất (monotonic) và số frame / giây thật sự đọc từ camera.
         self.read_at = 0.0
         self.read_fps = 0.0
@@ -116,6 +120,7 @@ class CaptureWorker:
         return cv2.VideoCapture(self.source)  # file video
 
     def _run(self):
+        """Thân thread: đọc frame liên tục, chỉ giữ cái mới nhất; mất hình thì gọi _reconnect()."""
         self._cap = self._open()
         video_fps = 30.0
         if not self.is_live and self._cap:

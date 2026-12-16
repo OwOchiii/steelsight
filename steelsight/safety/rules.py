@@ -33,9 +33,11 @@ def associate_violations(
     persons: List[Tuple[BBox, int]],
     vtype_func: Callable[[int], Optional[ViolationType]],
 ) -> Dict[int, Dict[ViolationType, float]]:
-    """
-    persons: [(bbox, track_id), ...]. Trả về {track_id: {ViolationType: confidence}}.
+    """persons: [(bbox, track_id), ...]. Trả về {track_id: {ViolationType: confidence}}.
     Mỗi box vi phạm gắn vào NGƯỜI có overlap cao nhất; giữ confidence CAO NHẤT mỗi loại.
+
+    detections : [Detection] của frame
+    vtype_func : hàm cls_id -> ViolationType | None (Detector.violation_type)
     """
     result: Dict[int, Dict[ViolationType, float]] = {}
     viol_dets = [(d, vtype_func(d.cls_id)) for d in detections]
@@ -73,12 +75,14 @@ def associate_ppe(
     detections: List[Detection],
     persons: List[Tuple[BBox, int]],
 ) -> Dict[int, Dict[str, float]]:
-    """
-    Gắn box PPE DƯƠNG TÍNH (Helmet / Vest) vào người -> {track_id: {"helmet": conf, "vest": conf}}.
+    """Gắn box PPE DƯƠNG TÍNH (Helmet / Vest) vào người -> {track_id: {"helmet": conf, "vest": conf}}.
     Dùng cho chấm công: KHÔNG có box NoHelmet chưa chắc là đang đội mũ, nên cần bằng chứng
     dương tính. Chỉ gắn khi TÂM box PPE nằm trong box người (overlap >= 1.0).
     Mũ còn phải nằm ở PHẦN ĐẦU (HELMET_HEAD_ZONE phía trên của box người): mũ cầm trên tay /
     kẹp nách cũng nằm trong box người nhưng KHÔNG được tính là đang đội.
+
+    detections : [Detection] của frame; persons : [(bbox, pid)]
+    Vd trả {1: {"helmet": 0.88}} = người 1 đang đội mũ, không thấy áo.
     """
     head_zone = float(settings.HELMET_HEAD_ZONE)
     out: Dict[int, Dict[str, float]] = {}

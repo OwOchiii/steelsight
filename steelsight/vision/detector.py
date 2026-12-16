@@ -155,19 +155,24 @@ class Detector:
 
     def __init__(self, model_path: Optional[str] = None,
                  async_load: bool = False, on_ready: Optional[callable] = None):
+        """model_path : file .pt / .onnx / .engine; None = config.MODEL_PATH
+        async_load : True = nạp model ở thread nền, app không bị đứng
+        on_ready   : hàm (detector) gọi khi nạp xong; AppState dùng để khởi động Engine
+        """
         self.model_path = model_path or settings.MODEL_PATH
-        self.backend = backend_of(self.model_path)
-        self._model = None
-        self._names: List[str] = list(DEFAULT_NAMES)
-        self._device = "cpu"
-        self._use_half = False
+        self.backend = backend_of(self.model_path)  # "pt" | "onnx" | "engine" (TensorRT)
+        self._model = None  # đối tượng YOLO của ultralytics; None = chưa nạp
+        self._names: List[str] = list(DEFAULT_NAMES)  # tên class theo cls_id, vd names[4] = "Person"
+        self._device = "cpu"  # "cpu" | "cuda:0"
+        self._use_half = False  # True = tính FP16 trên GPU cho nhanh
         self._dml = False                          # ONNX chạy GPU qua DirectML (AMD/Intel/NVIDIA)
-        self._imgsz = int(settings.DETECT_IMGSZ)
-        self._max_batch = max(1, int(settings.BATCH_MAX))
+        self._imgsz = int(settings.DETECT_IMGSZ)  # cạnh ảnh đưa vào YOLO, vd 640
+        self._max_batch = max(1, int(settings.BATCH_MAX))  # số frame tối đa mỗi lần chạy
         self._static_batch: Optional[int] = None  # engine/onnx batch tĩnh -> phải pad đủ
-        self._person_cls_id = 4
+        self._person_cls_id = 4  # cls_id của "Person"; đọc lại từ model ở _index_classes()
+        # cls_id -> vi phạm, vd {1: MISSING_HELMET, 3: MISSING_VEST}
         self._violation_by_cls: Dict[int, ViolationType] = {}
-        self._ready_evt = threading.Event()
+        self._ready_evt = threading.Event()  # set khi nạp xong (kể cả nạp lỗi)
         self._on_ready = on_ready
         # async_load=True: nạp + warmup ở thread nền -> không đơ UI khi mở app/đổi model.
         if async_load:
@@ -227,6 +232,7 @@ class Detector:
         return f"PyTorch · {'GPU' + (' · FP16' if self._use_half else '') if gpu else 'CPU'}"
 
     def violation_type(self, cls_id: int) -> Optional[ViolationType]:
+        """cls_id của NoHelmet / NoVest -> loại vi phạm; class khác -> None."""
         return self._violation_by_cls.get(cls_id)
 
     # ------------------------------------------------------------------
@@ -404,7 +410,13 @@ class Detector:
         return self._model.predict(frames, **kwargs)
 
     def predict_batch(self, frames: List[np.ndarray]) -> List[List[Detection]]:
-        """Suy luận 1 batch frame -> list detections cho từng frame."""
+        """Suy luận 1 batch frame -> list detections cho từng frame.
+
+        frames : [ảnh BGR], mỗi camera một ảnh
+        Trả    : danh sách CÙNG thứ tự với frames; mỗi phần tử là [Detection] của ảnh đó.
+                 Model chưa sẵn sàng hoặc lỗi -> các danh sách rỗng.
+        Mỗi row YOLO trả về có 6 số: x1, y1, x2, y2, conf, cls_id.
+        """
         if self._model is None or not self._ready_evt.is_set() or not frames:
             return [[] for _ in frames]
 

@@ -4,7 +4,6 @@ CSDL CỤC BỘ (SQLite, data/violations.db) qua SQLAlchemy 2.x.
 Nguồn sự thật là CSDL Supabase của ERP. Bản cục bộ giữ:
   violations   : lịch sử vi phạm cho dashboard (giữ nguyên cột của bản trước).
   gate_events  : nhật ký qua cổng (vào / ra) cho tab Chấm công.
-  active_links : liên kết áo <-> công nhân ĐANG hoạt động (sống qua lần khởi động lại).
   outbox       : sự kiện chờ đẩy lên ERP, theo thứ tự, mỗi sự kiện một event_id UUID.
   face_cache   : bản sao embedding khuôn mặt READY của ERP lần đồng bộ thành công gần nhất -> mở app
                  khi mất mạng vẫn nhận diện được. Chỉ vector (không lưu ảnh); ghi đè trọn mỗi lần
@@ -59,7 +58,7 @@ violations = Table(
     Column("evidence_path", Unicode(500)),
     Column("worker_id", String(40), index=True),
     Column("worker_name", Unicode(120)),
-    Column("vest_number", String(10), index=True),
+    Column("vest_number", String(10), index=True),  # bản cũ (số áo, bỏ theo CR-01): không ghi nữa
     Column("subject_type", String(16)),             # worker | vest | intruder | unknown
     Column("identity_source", String(16)),          # face | vest | none
     Column("camera_code", String(100)),             # mã camera ERP (camera.camera_code)
@@ -72,21 +71,11 @@ gate_events = Table(
     Column("direction", String(8)),                 # in | out
     Column("user_id", Integer, index=True),         # app_user.id của ERP
     Column("employee_code", Unicode(80)),
-    Column("vest_code", Unicode(40)),
+    Column("vest_code", Unicode(40)),               # bản cũ (số áo, bỏ theo CR-01): không ghi nữa
     Column("camera", Unicode(120)),
     Column("face_score", Float),                    # 0..1
     Column("snapshot_path", Unicode(500)),
     Column("note", Unicode(200)),
-)
-
-active_links = Table(
-    "active_links", metadata,
-    Column("vest_code", Unicode(40), primary_key=True),
-    Column("user_id", Integer, nullable=False, unique=True),
-    Column("employee_code", Unicode(80)),
-    Column("link_id", Integer),                     # ppe_linking.id khi đã biết (nạp từ ERP)
-    Column("link_event_id", String(36)),            # ppe_linking.event_id do app tạo
-    Column("linked_at", IsoDateTime),
 )
 
 outbox = Table(

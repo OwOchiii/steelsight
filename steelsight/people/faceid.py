@@ -68,7 +68,11 @@ def _ort_providers() -> Tuple[List[str], int]:
 
 
 def head_crop(frame: np.ndarray, bbox: BBox) -> Tuple[Optional[np.ndarray], int, int]:
-    """Cắt NỬA TRÊN của box người (đầu + vai) có lề -> (crop, offset_x, offset_y)."""
+    """Cắt NỬA TRÊN của box người (đầu + vai) có lề -> (crop, offset_x, offset_y).
+
+    frame = ảnh gốc; bbox = box NGƯỜI của YOLO. offset = vị trí góc crop trong frame, để đổi toạ độ
+    mặt trong crop về toạ độ trong frame. Box quá nhỏ -> (None, 0, 0).
+    """
     h, w = frame.shape[:2]
     x1, y1, x2, y2 = bbox
     bw, bh = x2 - x1, y2 - y1
@@ -110,15 +114,15 @@ class FaceRecognizer:
     """Bao bọc model InsightFace (chỉ module detection + recognition)."""
 
     def __init__(self):
-        self._det = None
-        self._rec = None
+        self._det = None  # model 1: TÌM mặt ở đâu (SCRFD)
+        self._rec = None  # model 2: mặt -> 512 số (ArcFace)
         self._infer_lock = threading.Lock()   # tuần tự hoá suy luận (worker + đăng ký)
         self._load_lock = threading.Lock()
         self._done = threading.Event()        # đã thử nạp xong (thành công hoặc lỗi)
         self._loading = False
         self.status = "idle"                  # idle | loading | ready | error
-        self.error = ""
-        self.providers: List[str] = []
+        self.error = ""  # lý do khi status = "error"
+        self.providers: List[str] = []  # chạy trên gì, vd ["CUDAExecutionProvider"]
 
     @property
     def ready(self) -> bool:
@@ -200,11 +204,12 @@ class FaceRecognizer:
 
     def largest_face(self, img: np.ndarray, det_size: int, min_px: int,
                      max_yaw: Optional[float] = None):
-        """
-        Tìm mặt LỚN NHẤT trong ảnh (>= min_px) và tính embedding cho riêng mặt đó.
+        """Tìm mặt LỚN NHẤT trong ảnh (>= min_px) và tính embedding cho riêng mặt đó.
         Trả insightface Face (bbox, kps, det_score, yaw, normed_embedding) hoặc None.
         max_yaw: mặt quay ngang hơn ngần này độ vẫn được trả về (để vẽ khung) nhưng KHÔNG tính
         embedding (normed_embedding = None) — tiết kiệm GPU và tránh so khớp mặt nghiêng.
+
+        img = ảnh vùng đầu (BGR); det_size = cỡ ảnh đưa vào model tìm mặt; min_px = mặt nhỏ hơn thì bỏ.
         """
         if not self.ready or img is None or img.size == 0:
             return None
@@ -229,6 +234,17 @@ class FaceRecognizer:
 
 # ---------------------------------------------------------------------------
 def _new_track_state() -> dict:
+    """Bộ nhớ nhận diện của một người (một pid trên một camera).
+
+    last_try / pending   : lần gửi ảnh gần nhất (giây) / đang có ảnh chờ xử lý
+    last_seen            : lần cuối thấy người này
+    votes / last_vote    : số phiếu theo worker_id, vd {"7": 1} / lúc bỏ phiếu gần nhất
+    worker_id, name      : danh tính ĐÃ XÁC NHẬN; None = chưa biết
+    score                : độ giống 0..1 của lần khớp gần nhất
+    unknown, misses      : True = "người lạ" / số lần mặt rõ mà không khớp ai
+    face_bbox, face_ts   : box KHUÔN MẶT trong frame / lúc thấy mặt
+    yaw, debug           : góc quay mặt (độ) / dòng chữ chẩn đoán
+    """
     return {"last_try": 0.0, "pending": False, "last_seen": 0.0, "votes": Counter(), "last_vote": None,
             "worker_id": None, "name": None, "score": 0.0, "unknown": False,
             "misses": 0, "face_bbox": None, "face_ts": 0.0, "yaw": None, "debug": ""}
@@ -238,11 +254,14 @@ class FaceService:
     """Danh tính theo track. Một instance dùng chung cho mọi camera (cổng: chấm công; PPE: gợi ý)."""
 
     def __init__(self, store, bus):
+        """store : identity.ErpGallery — khuôn mặt đã đăng ký, để so khớp
+        bus   : EventBus
+        """
         self.store = store
         self.bus = bus
         self.recognizer = FaceRecognizer()
-        self._q: "queue.Queue" = queue.Queue(maxsize=16)
-        self._tracks: Dict[Tuple[int, int], dict] = {}
+        self._q: "queue.Queue" = queue.Queue(maxsize=16)  # ảnh chờ nhận diện: (key, crop, ox, oy)
+        self._tracks: Dict[Tuple[int, int], dict] = {}  # (camera, pid) -> bộ nhớ, xem _new_track_state()
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -283,7 +302,14 @@ class FaceService:
     # ------------------------------------------------------------------ gọi từ engine
     def update(self, cam: int, frame: np.ndarray, tracked: List[Tuple[BBox, int]],
                now: float) -> Dict[int, dict]:
-        """Gọi mỗi frame cho 1 camera. Trả {track_id: {worker_id, name, score, unknown, face_bbox}}."""
+        """Gọi mỗi frame cho 1 camera. Trả {track_id: {worker_id, name, score, unknown, face_bbox}}.
+
+        Không chờ model: chỉ xếp ảnh vào hàng đợi và trả kết quả ĐÃ BIẾT tới lúc này.
+
+        cam     : số thứ tự camera; frame : ảnh GỐC (nét)
+        tracked : [(bbox, pid)] theo toạ độ ảnh gốc; now : giây
+        worker_id trong kết quả = None cho tới khi đủ FACE_CONFIRM_HITS phiếu.
+        """
         if not self.enabled:
             return {}
         if not self.recognizer.ready:
@@ -326,6 +352,11 @@ class FaceService:
 
     # ------------------------------------------------------------------ worker thread
     def _worker(self):
+        """Thân thread nhận diện: lấy ảnh từ hàng đợi -> tìm mặt -> so với gallery -> bỏ phiếu -> xác nhận.
+
+        key = (camera, pid); face = mặt tìm được hoặc None
+        match = (worker_id, tên, độ giống) người giống nhất, hoặc None
+        """
         while not self._stop.is_set():
             try:
                 key, crop, ox, oy = self._q.get(timeout=0.5)
@@ -387,7 +418,10 @@ class FaceService:
 
     # ------------------------------------------------------------------ đăng ký (từ ERP)
     def embed_photo(self, img, user_id=None) -> Tuple[Optional[list], Optional[str]]:
-        """Ảnh đăng ký -> (embedding 512-d đã chuẩn hoá, None) hoặc (None, lý do lỗi)."""
+        """Ảnh đăng ký -> (embedding 512-d đã chuẩn hoá, None) hoặc (None, lý do lỗi).
+
+        img = ảnh đăng ký (BGR); user_id = người đăng ký, để không báo trùng với chính họ.
+        """
         if img is None or getattr(img, "size", 0) == 0:
             return None, "Ảnh rỗng hoặc không đọc được"
         if not self.recognizer.ensure_ready():

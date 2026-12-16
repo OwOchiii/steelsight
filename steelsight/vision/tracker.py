@@ -14,6 +14,7 @@ BBox = Tuple[int, int, int, int]
 
 
 def iou(a: BBox, b: BBox) -> float:
+    """Hai box chồng nhau bao nhiêu: 0.0 = rời hẳn, 1.0 = trùng khít (phần chung / phần gộp)."""
     ax1, ay1, ax2, ay2 = a
     bx1, by1, bx2, by2 = b
     ix1, iy1 = max(ax1, bx1), max(ay1, by1)
@@ -28,26 +29,32 @@ def iou(a: BBox, b: BBox) -> float:
 
 
 class _Track:
+    """Một người đang được theo dõi."""
     __slots__ = ("id", "bbox", "age", "hits")
 
     def __init__(self, tid: int, bbox: BBox):
-        self.id = tid
-        self.bbox = bbox
+        self.id = tid  # pid: 1, 2, 3... riêng từng camera, KHÔNG phải mã nhân viên
+        self.bbox = bbox  # vị trí gần nhất đã thấy
         self.age = 0      # số frame chưa thấy lại
-        self.hits = 1
+        self.hits = 1  # số frame đã thấy người này
 
 
 class SimpleTracker:
     """Tracker cho 1 camera. Gọi update(person_bboxes) mỗi frame detect."""
 
     def __init__(self):
-        self._tracks: List[_Track] = []
-        self._next_id = 1
+        self._tracks: List[_Track] = []  # những người đang theo dõi
+        self._next_id = 1  # pid sẽ cấp cho người mới
 
     def update(self, person_bboxes: List[BBox]) -> List[Tuple[BBox, int]]:
-        """
-        Nhận danh sách bbox người trong frame, trả về [(bbox, track_id), ...]
+        """Nhận danh sách bbox người trong frame, trả về [(bbox, track_id), ...]
         theo đúng thứ tự person_bboxes.
+
+        Cách làm: box nào chồng nhiều (>= TRACK_IOU_THRESHOLD) lên box cũ thì giữ pid cũ; không khớp ai
+        -> pid mới; mất quá TRACK_MAX_AGE frame -> quên, quay lại sẽ là pid mới.
+
+        assigned   : pid cho từng box (cùng thứ tự person_bboxes), -1 = chưa có
+        candidates : [(điểm chồng, vị trí box, vị trí track)]
         """
         iou_thr = float(settings.TRACK_IOU_THRESHOLD)
         max_age = int(settings.TRACK_MAX_AGE)

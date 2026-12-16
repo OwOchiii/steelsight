@@ -26,11 +26,19 @@ from steelsight.gate.monitor import BBox, GateMonitor, RepeatBook, _crop
 
 
 class ScannerMonitor(GateMonitor):
-    def __init__(self, cam_index: int, cam_name: str, camera_code: str, links,
+    """Camera máy quét khuôn mặt. Dùng lại phần ghi lượt của GateMonitor, thay cách quyết định vào / ra."""
+    def __init__(self, cam_index: int, cam_name: str, camera_code: str,
                  last_event: Callable[[int], Optional[dict]], outbox=None, bus=None,
                  local_log=None, snapshot_dir: Optional[str] = None,
                  repeats: Optional[RepeatBook] = None):
-        super().__init__(cam_index, cam_name, camera_code, None, links, outbox=outbox, bus=bus,
+        """last_event : hàm (user_id) -> {"direction": "in" | "out", "ts": datetime} lượt cuối hôm nay,
+                     hoặc None; thực tế là Storage.last_gate_event
+        Các tham số khác giống GateMonitor.__init__ (không có line).
+
+        shifts_of, has_time_off, recheck_time_off là các HÀM; ở đây là bản rỗng, AppState._make_gate
+        gán bản thật đọc dữ liệu từ ERP.
+        """
+        super().__init__(cam_index, cam_name, camera_code, None, outbox=outbox, bus=bus,
                          local_log=local_log, snapshot_dir=snapshot_dir, repeats=repeats)
         self.last_event = last_event        # uid -> lượt cuối hôm nay {"direction", "ts"} | None
         self.shifts_of: Callable[[int], list] = lambda uid: []   # uid -> [(bắt đầu, kết thúc)] giờ máy
@@ -39,9 +47,10 @@ class ScannerMonitor(GateMonitor):
 
     # ------------------------------------------------------------------
     def process(self, tracked: List[Tuple[BBox, int]], identities: Dict[int, dict],
-                vest_info: Dict[int, dict], frame, now: float,
+                frame, now: float,
                 frame_size: Optional[Tuple[int, int]] = None,
                 ppe_by_pid: Optional[Dict[int, Dict[str, float]]] = None) -> List[dict]:
+        """Gọi mỗi frame; tham số giống GateMonitor.process. Mỗi pid chỉ được quyết định MỘT lần."""
         ppe_by_pid = ppe_by_pid or {}
         done: List[dict] = []
         for bbox, pid in tracked:
@@ -56,9 +65,9 @@ class ScannerMonitor(GateMonitor):
                     continue                 # chưa xác nhận được mặt -> chờ frame sau
                 p = self._pending[pid] = {
                     "direction": None, "t": now, "ts": datetime.now(), "crop": _crop(frame, bbox),
-                    "face": None, "score": 0.0, "vest": None, "vest_worker": None,
+                    "face": None, "score": 0.0,
                     "helmet_seen": False, "vest_seen": False}
-            self._observe(p, ident, vest_info.get(pid) or {}, ppe_by_pid.get(pid) or {})
+            self._observe(p, ident, ppe_by_pid.get(pid) or {})
             ev = self._try_commit(pid, p, now, timed_out=False)
             if ev:
                 done.append(ev)
@@ -77,6 +86,7 @@ class ScannerMonitor(GateMonitor):
 
     # ------------------------------------------------------------------
     def _wait(self, p: dict) -> float:
+        """Giữ lượt chờ p tối đa bao nhiêu giây."""
         t = float(config.SCANNER_IDENTIFY_SECONDS)
         if self._needs_ppe():
             t = max(t, float(config.GATE_PPE_WAIT_SECONDS))
@@ -101,7 +111,10 @@ class ScannerMonitor(GateMonitor):
 
     # ------------------------------------------------------------------ quyết định vào / ra
     def _window_shift(self, uid: int, t: datetime):
-        """Ca mà giờ t nằm trong khung chấm công vào (60 phút trước .. 5 phút sau giờ bắt đầu)."""
+        """Ca mà giờ t nằm trong khung chấm công vào (60 phút trước .. 5 phút sau giờ bắt đầu).
+
+        uid = user_id; t = giờ cần xét. Trả (bắt đầu, kết thúc) của ca, hoặc None.
+        """
         early = timedelta(minutes=float(config.SHIFT_CHECKIN_EARLY_MINUTES))
         late = timedelta(minutes=float(config.SHIFT_CHECKIN_LATE_MINUTES))
         try:
@@ -116,7 +129,21 @@ class ScannerMonitor(GateMonitor):
 
     def decide(self, uid: int, now_dt: Optional[datetime] = None) -> dict:
         """{"action": "in"|"out", "shift": (bắt đầu, kết thúc)|None} hoặc
-        {"action": "wait", "reason": "shift"|"cooldown", "last_direction", "last_ts", "until", "shift"}."""
+        {"action": "wait", "reason": "shift"|"cooldown", "last_direction", "last_ts", "until", "shift"}.
+
+        Quyết định lần quét này là VÀO, RA hay CHỜ. Không ghi gì, chỉ trả kết quả.
+
+        uid    : user_id người vừa quét
+        now_dt : giờ quét; None = bây giờ
+
+        last_dir, last_ts : lượt cuối hôm nay, vd ("in", 07:55); (None, None) = chưa quét
+        open_shift        : ca đang cho chấm công VÀO lúc này, hoặc None
+        too_soon          : lần quét trước cách chưa đủ SCANNER_TOGGLE_SECONDS
+        current           : ca mà lượt VÀO cuối cùng thuộc về, hoặc None
+
+        Trong kết quả "wait": reason = "cooldown" (quét quá sớm) | "shift" (chưa hết ca);
+        until = giờ được quét lại.
+        """
         now_dt = now_dt or datetime.now()
         last_dir, last_ts = self._last_scan(uid)
         open_shift = self._window_shift(uid, now_dt)
@@ -144,6 +171,10 @@ class ScannerMonitor(GateMonitor):
         return {"action": "in", "shift": open_shift}
 
     def _try_commit(self, pid: int, p: dict, now: float, timed_out: bool) -> Optional[dict]:
+        """Biết mặt rồi thì gọi decide(): "wait" -> chỉ báo màn hình (_not_yet); "in" / "out" -> ghi lượt.
+
+        Tham số giống GateMonitor._try_commit.
+        """
         if not p["face"]:
             if timed_out:
                 self._pending.pop(pid, None)
@@ -169,7 +200,10 @@ class ScannerMonitor(GateMonitor):
         return self._commit_out(uid, p, now)
 
     def _not_yet(self, uid: int, plan: dict):
-        """Quét lại khi chưa được: báo lượt trước và giờ được quét lại (bảng điều khiển + màn hình cổng)."""
+        """Quét lại khi chưa được: báo lượt trước và giờ được quét lại (bảng điều khiển + màn hình cổng).
+
+        uid = user_id; plan = kết quả "wait" của decide(). KHÔNG ghi chấm công.
+        """
         last = plan["last_ts"] or datetime.now()
         again = _minute_up(plan["until"])
         name = self._display(uid)
@@ -192,6 +226,7 @@ class ScannerMonitor(GateMonitor):
             "shift_end": f"{shift[1]:%H:%M}" if shift else None})
 
     def _time_off(self, uid: int, shift: tuple) -> bool:
+        """Người uid có yêu cầu nghỉ phép cho ca shift = (bắt đầu, kết thúc) không."""
         try:
             return bool(self.has_time_off(uid, shift))
         except Exception as e:
@@ -199,6 +234,7 @@ class ScannerMonitor(GateMonitor):
             return False
 
     def _finish(self, pid: int):
+        """Đánh dấu pid đã xử lý xong; người đó phải rời khung hình (pid mới) mới được xét lại."""
         self._pending.pop(pid, None)
         st = self._tracks.get(pid)
         if st is not None:

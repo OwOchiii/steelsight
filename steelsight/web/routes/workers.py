@@ -56,4 +56,4 @@ def api_attendance_list(day: Optional[str] = None):
         r["snapshot_url"] = attendance_url(r.get("snapshot_path"))
     ins = [r for r in rows if r["direction"] == "in"]
     return {"day": target_day, "events": rows, "entries": len(ins),
-            "exits": len(rows) - len(ins), "active_links": state.links.count}
+            "exits": len(rows) - len(ins)}
