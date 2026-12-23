@@ -421,18 +421,12 @@ function fillSettings() {
   $("disk-min").value = st.disk_min_free_gb;
   updateDisk(snapshot.disk);
 
-  // Báo cáo hằng ngày + email
+  // Báo cáo hằng ngày + thư mục Windows
   $("sw-daily-report").checked = st.daily_report_enabled;
   $("report-hour").value = st.daily_report_hour;
   $("sw-embed").checked = st.report_embed_evidence;
-  $("sw-email").checked = st.report_email_enabled;
-  $("smtp-host").value = st.smtp_host || "";
-  $("smtp-port").value = st.smtp_port || 587;
-  $("smtp-user").value = st.smtp_user || "";
-  $("smtp-pass").placeholder = st.smtp_password_set ? "•••••• (đã lưu — để trống nếu không đổi)" : "Mật khẩu ứng dụng";
-  $("email-from").value = st.report_email_from || "";
-  $("email-to").value = st.report_email_to || "";
-  $("sw-smtp-tls").checked = st.smtp_use_tls;
+  $("sw-custom-dir").checked = st.report_save_to_custom_dir;
+  $("report-custom-dir").value = st.report_custom_dir || "";
 
   loadCameraList();
   loadReports();
@@ -575,21 +569,14 @@ async function saveSettings() {
     daily_report_enabled: $("sw-daily-report").checked,
     daily_report_hour: Math.min(23, Math.max(0, +$("report-hour").value || 0)),
     report_embed_evidence: $("sw-embed").checked,
-    report_email_enabled: $("sw-email").checked,
-    smtp_host: $("smtp-host").value.trim(),
-    smtp_port: +$("smtp-port").value || 587,
-    smtp_user: $("smtp-user").value.trim(),
-    smtp_use_tls: $("sw-smtp-tls").checked,
-    report_email_from: $("email-from").value.trim(),
-    report_email_to: $("email-to").value.trim(),
+    report_save_to_custom_dir: $("sw-custom-dir").checked,
+    report_custom_dir: $("report-custom-dir").value.trim(),
   };
-  const pw = $("smtp-pass").value.trim(); if (pw) body.smtp_password = pw;
   // Chỉ gửi imgsz khi đổi thật: server nạp lại model mỗi lần nhận khoá này.
   const imgsz = selectedImgsz();
   if (imgsz !== snapshot?.settings?.detect_imgsz) body.detect_imgsz = imgsz;
   const r = await postSettings(body);
   if (!r) return;
-  $("smtp-pass").value = "";
   markSettingsSaved();
   toast("Đã lưu & áp dụng cài đặt.", "ok");
 }

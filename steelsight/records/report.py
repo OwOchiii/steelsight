@@ -1,20 +1,18 @@
 """
 Báo cáo Excel hằng ngày — tổng hợp vi phạm của MỘT ngày ra file .xlsx đầy đủ thông tin,
-NHÚNG ảnh bằng chứng vào file, rồi LƯU trong máy (REPORTS_DIR) và/hoặc GỬI EMAIL.
+NHÚNG ảnh bằng chứng vào file, rồi LƯU trong máy (REPORTS_DIR) và tuỳ chọn sao chép sang thư mục Windows khác.
 
 - DailyReport: thread nền, mỗi ngày vào giờ DAILY_REPORT_HOUR tự xuất báo cáo NGÀY HÔM TRƯỚC.
 - build_report(day): dựng file .xlsx -> trả về đường dẫn (dùng cả cho nút "Xuất ngay").
-- email_report(path, day): gửi file qua SMTP nếu REPORT_EMAIL_ENABLED.
+- save_to_custom_dir(path, day): sao chép file báo cáo sang thư mục Windows tuỳ chỉnh nếu REPORT_SAVE_TO_CUSTOM_DIR bật.
 
-openpyxl để ghi Excel + nhúng ảnh; cv2 để thu nhỏ ảnh (file gọn); smtplib (chuẩn) gửi email.
+openpyxl để ghi Excel + nhúng ảnh; cv2 để thu nhỏ ảnh (file gọn).
 """
 import os
 import shutil
-import smtplib
 import threading
 import time
 from datetime import datetime, timedelta
-from email.message import EmailMessage
 from typing import Optional, Tuple
 
 from steelsight.core import config
@@ -153,37 +151,37 @@ def build_report(day: Optional[str] = None, storage=None) -> Optional[str]:
     return out
 
 
-def email_report(path: str, day: str) -> Tuple[bool, str]:
-    """Gửi file báo cáo qua SMTP. Trả về (ok, lỗi)."""
-    if not (config.SMTP_HOST and config.REPORT_EMAIL_TO):
-        return False, "Chưa cấu hình SMTP_HOST hoặc người nhận (REPORT_EMAIL_TO)."
+def save_to_custom_dir(path: str, day: str) -> Tuple[bool, str]:
+    """Sao chép file báo cáo sang thư mục Windows tuỳ chỉnh. Trả về (ok, lỗi)."""
+    if not config.REPORT_CUSTOM_DIR:
+        return False, "Chưa cấu hình thư mục lưu trữ tuỳ chỉnh (REPORT_CUSTOM_DIR)."
+    
     if not (path and os.path.isfile(path)):
         return False, "Không tìm thấy file báo cáo."
-    sender = config.REPORT_EMAIL_FROM or config.SMTP_USER
-    recipients = [a.strip() for a in str(config.REPORT_EMAIL_TO).split(",") if a.strip()]
-    msg = EmailMessage()
-    msg["Subject"] = f"[SteelSight AI] Báo cáo vi phạm an toàn ngày {day}"
-    msg["From"] = sender
-    msg["To"] = ", ".join(recipients)
-    msg.set_content(f"Đính kèm báo cáo vi phạm an toàn lao động ngày {day}.\n\n— SteelSight AI")
+    
+    custom_dir = config.REPORT_CUSTOM_DIR.strip()
+    if not custom_dir:
+        return False, "Thư mục lưu trữ không được để trống."
+    
+    # Kiểm tra xem thư mục có tồn tại không, nếu không thì tạo mới
     try:
-        with open(path, "rb") as f:
-            msg.add_attachment(f.read(),
-                               maintype="application",
-                               subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                               filename=os.path.basename(path))
+        os.makedirs(custom_dir, exist_ok=True)
     except Exception as ex:
-        return False, f"đọc file lỗi: {ex}"
+        return False, f"Không thể tạo thư mục {custom_dir}: {ex}"
+    
+    # Kiểm tra quyền ghi vào thư mục
+    if not os.access(custom_dir, os.W_OK):
+        return False, f"Không có quyền ghi vào thư mục {custom_dir}."
+    
+    # Sao chép file với tên gồm ngày
+    filename = os.path.basename(path)
+    dest_path = os.path.join(custom_dir, filename)
+    
     try:
-        with smtplib.SMTP(config.SMTP_HOST, int(config.SMTP_PORT or 587), timeout=20) as s:
-            if config.SMTP_USE_TLS:
-                s.starttls()
-            if config.SMTP_USER:
-                s.login(config.SMTP_USER, config.SMTP_PASSWORD)
-            s.send_message(msg)
-        return True, ""
+        shutil.copy2(path, dest_path)
+        return True, f"Đã lưu vào {dest_path}"
     except Exception as ex:
-        return False, str(ex)
+        return False, f"Lỗi khi sao chép file: {ex}"
 
 
 class DailyReport:
@@ -230,10 +228,13 @@ class DailyReport:
             return False, self.last_error, None
         self.last_file = path
         msg = f"Đã xuất báo cáo ngày {day}: {os.path.basename(path)}"
-        if config.REPORT_EMAIL_ENABLED:
-            ok, err = email_report(path, day)
-            msg += " · đã gửi email" if ok else f" · gửi email LỖI: {err}"
+        
+        # Lưu vào thư mục Windows tuỳ chỉnh nếu được bật
+        if config.REPORT_SAVE_TO_CUSTOM_DIR:
+            ok, result = save_to_custom_dir(path, day)
+            msg += f" · {result}" if ok else f" · Lỗi lưu thư mục tuỳ chỉnh: {result}"
             if not ok:
-                self.last_error = err
+                self.last_error = result
+        
         self.bus.push("system", {"message": msg})
         return True, msg, path

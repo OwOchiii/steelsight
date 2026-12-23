@@ -229,15 +229,9 @@ DISK_MIN_FREE_GB = 5.0          # cảnh báo khi dung lượng trống dưới 
 DAILY_REPORT_ENABLED = True     # mỗi ngày tự xuất file .xlsx tổng hợp vi phạm ngày hôm trước
 DAILY_REPORT_HOUR = 1           # giờ trong ngày (0-23) chạy xuất báo cáo cho NGÀY HÔM TRƯỚC
 REPORT_EMBED_EVIDENCE = True    # nhúng ảnh bằng chứng vào file Excel
-# Gửi báo cáo qua email (tuỳ chọn) — nếu tắt thì chỉ lưu file trong máy (REPORTS_DIR).
-REPORT_EMAIL_ENABLED = False
-SMTP_HOST = ""                  # ví dụ smtp.gmail.com
-SMTP_PORT = 587
-SMTP_USER = ""                  # tài khoản email gửi
-SMTP_PASSWORD = ""              # mật khẩu ứng dụng (app password)
-SMTP_USE_TLS = True
-REPORT_EMAIL_FROM = ""          # để trống -> dùng SMTP_USER
-REPORT_EMAIL_TO = ""            # danh sách người nhận, phân tách bằng dấu phẩy
+# Lưu báo cáo vào thư mục Windows tuỳ chỉnh (ngoài thư mục mặc định REPORTS_DIR)
+REPORT_SAVE_TO_CUSTOM_DIR = False    # bật để lưu thêm vào thư mục tuỳ chỉnh
+REPORT_CUSTOM_DIR = ""               # đường dẫn thư mục Windows (ví dụ: C:\Reports hoặc D:\BaoCao)
 
 
 def _coerce(name, value):
@@ -331,14 +325,8 @@ _OVERRIDABLE = {
     "daily_report_enabled": "DAILY_REPORT_ENABLED",
     "daily_report_hour": "DAILY_REPORT_HOUR",
     "report_embed_evidence": "REPORT_EMBED_EVIDENCE",
-    "report_email_enabled": "REPORT_EMAIL_ENABLED",
-    "smtp_host": "SMTP_HOST",
-    "smtp_port": "SMTP_PORT",
-    "smtp_user": "SMTP_USER",
-    "smtp_password": "SMTP_PASSWORD",
-    "smtp_use_tls": "SMTP_USE_TLS",
-    "report_email_from": "REPORT_EMAIL_FROM",
-    "report_email_to": "REPORT_EMAIL_TO",
+    "report_save_to_custom_dir": "REPORT_SAVE_TO_CUSTOM_DIR",
+    "report_custom_dir": "REPORT_CUSTOM_DIR",
 }
 
 
@@ -497,18 +485,12 @@ def public_settings() -> dict:
         # Dọn bằng chứng + ổ đĩa
         "evidence_retention_days": EVIDENCE_RETENTION_DAYS,
         "disk_min_free_gb": DISK_MIN_FREE_GB,
-        # Báo cáo hằng ngày + email (KHÔNG trả mật khẩu SMTP)
+        # Báo cáo hằng ngày + thư mục lưu trữ Windows
         "daily_report_enabled": DAILY_REPORT_ENABLED,
         "daily_report_hour": DAILY_REPORT_HOUR,
         "report_embed_evidence": REPORT_EMBED_EVIDENCE,
-        "report_email_enabled": REPORT_EMAIL_ENABLED,
-        "smtp_host": SMTP_HOST,
-        "smtp_port": SMTP_PORT,
-        "smtp_user": SMTP_USER,
-        "smtp_use_tls": SMTP_USE_TLS,
-        "smtp_password_set": bool(SMTP_PASSWORD),
-        "report_email_from": REPORT_EMAIL_FROM,
-        "report_email_to": REPORT_EMAIL_TO,
+        "report_save_to_custom_dir": REPORT_SAVE_TO_CUSTOM_DIR,
+        "report_custom_dir": REPORT_CUSTOM_DIR,
     }
 
 
