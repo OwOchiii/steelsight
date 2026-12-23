@@ -33,13 +33,12 @@ async def api_settings(body: dict):
                "scanner_identify_seconds", "scanner_toggle_seconds",
                # dọn bằng chứng + ổ đĩa
                "evidence_retention_days", "disk_min_free_gb",
-               # báo cáo Excel hằng ngày + email
+               # báo cáo Excel hằng ngày + thư mục Windows
                "daily_report_enabled", "daily_report_hour", "report_embed_evidence",
-               "report_email_enabled", "smtp_host", "smtp_port", "smtp_user",
-               "smtp_password", "smtp_use_tls", "report_email_from", "report_email_to"}
+               "report_save_to_custom_dir", "report_custom_dir"}
     # Bí mật (token/mật khẩu): chỉ cập nhật khi gửi giá trị KHÁC RỖNG -> tránh xoá mất
     # khoá đã lưu khi UI gửi ô trống (UI không bao giờ hiển thị lại giá trị bí mật).
-    secret_keys = {"smtp_password"}
+    secret_keys = set()  # Không còn SMTP password
     updates = {}
     for k, v in body.items():
         if k not in allowed:

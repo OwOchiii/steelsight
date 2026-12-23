@@ -359,7 +359,8 @@ class AppState:
                        "error": self.reporter.last_error},
             "disk": config.disk_status(),
             "daily_report": {"enabled": bool(config.DAILY_REPORT_ENABLED),
-                             "email": bool(config.REPORT_EMAIL_ENABLED),
+                             "save_to_custom": bool(config.REPORT_SAVE_TO_CUSTOM_DIR),
+                             "custom_dir": config.REPORT_CUSTOM_DIR or "",
                              "last_file": os.path.basename(self.daily_report.last_file)
                              if self.daily_report.last_file else "",
                              "error": self.daily_report.last_error},

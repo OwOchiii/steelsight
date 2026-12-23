@@ -342,7 +342,7 @@
   <section class="card" data-cat="reports">
     <h3>Báo cáo Excel hằng ngày</h3>
     <p class="muted">Mỗi ngày tự xuất 1 file Excel tổng hợp vi phạm của ngày hôm trước
-      (kèm ảnh bằng chứng). Lưu trong máy và gửi email nếu bật.</p>
+      (kèm ảnh bằng chứng). Lưu trong thư mục mặc định của ứng dụng và tuỳ chọn sao chép sang thư mục Windows khác.</p>
     <label class="row"><span><b>Bật tự động xuất báo cáo hằng ngày</b></span>
       <input type="checkbox" id="sw-daily-report" class="switch"></label>
     <label class="row"><span>Giờ xuất báo cáo (cho ngày hôm trước)</span>
@@ -350,19 +350,14 @@
     <label class="row"><span>Nhúng ảnh bằng chứng vào file Excel</span>
       <input type="checkbox" id="sw-embed" class="switch"></label>
 
-    <h3 style="margin-top:14px">✉️ Gửi báo cáo qua email (tuỳ chọn)</h3>
-    <label class="row"><span><b>Gửi báo cáo qua email</b>
-        <small class="muted">— tắt thì chỉ lưu trong máy</small></span>
-      <input type="checkbox" id="sw-email" class="switch"></label>
+    <h3 style="margin-top:14px">📁 Lưu báo cáo vào thư mục Windows (tuỳ chọn)</h3>
+    <label class="row"><span><b>Lưu thêm vào thư mục Windows tuỳ chỉnh</b>
+        <small class="muted">— tắt thì chỉ lưu trong thư mục mặc định của ứng dụng</small></span>
+      <input type="checkbox" id="sw-custom-dir" class="switch"></label>
     <div class="scan-grid">
-      <label>Máy chủ SMTP<input id="smtp-host" placeholder="smtp.gmail.com"></label>
-      <label>Port<input id="smtp-port" type="number" value="587"></label>
-      <label>Tài khoản email<input id="smtp-user" placeholder="you@gmail.com"></label>
-      <label>Mật khẩu ứng dụng<input id="smtp-pass" type="password" placeholder="•••••• (để trống nếu không đổi)"></label>
-      <label>Người gửi (From)<input id="email-from" placeholder="để trống = dùng tài khoản trên"></label>
-      <label>Người nhận (To)<input id="email-to" placeholder="a@cty.vn, b@cty.vn"></label>
-      <label class="row" style="grid-column:1/-1"><span>Dùng mã hoá TLS (khuyến nghị)</span>
-        <input type="checkbox" id="sw-smtp-tls" class="switch"></label>
+      <label style="grid-column:1/-1">Đường dẫn thư mục Windows (ví dụ: C:\Reports hoặc D:\BaoCao)
+        <input id="report-custom-dir" placeholder="C:\Reports" style="width:100%"></label>
+      <small class="muted" style="grid-column:1/-1; margin-top:-8px">Thư mục sẽ được tự động tạo nếu chưa tồn tại. File báo cáo sẽ được sao chép vào thư mục này.</small>
     </div>
     <div class="row-btns">
       <button class="btn btn-ok" id="report-run">Xuất báo cáo ngay (hôm qua)</button>
